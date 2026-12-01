@@ -230,7 +230,7 @@ ENVEOF
 
               chown -R ubuntu:ubuntu /home/ubuntu/dewatering-platform
 
-              docker compose -f docker/docker-compose.yml up -d --build
+              docker compose --env-file backend/.env -f docker/docker-compose.yml up -d --build
               docker exec dewatering_solutions_backend npm run db:migrate
               docker exec dewatering_solutions_backend npm run db:seed
 

@@ -19,7 +19,7 @@ docker compose -f docker/docker-compose.dev.yml up -d
 Levanta el stack completo con Multi-Stage Build en Nginx, Backend aislado y PostgreSQL 16 persistente:
 
 ```bash
-docker compose -f docker/docker-compose.yml up -d --build
+docker compose --env-file backend/.env -f docker/docker-compose.yml up -d --build
 docker exec dewatering_solutions_backend npm run db:migrate
 docker exec dewatering_solutions_backend npm run db:seed
 ```
