@@ -1,12 +1,12 @@
-import React, { createContext, useState, useEffect } from 'react';
+import { useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import LoginPage from './pages/LoginPage.jsx';
 import HomePage from './pages/HomePage.jsx';
 import PublicLayout from './components/public/PublicLayout.jsx';
-import { 
-  NosotrosPage, ServiciosPage, ProductosPage, CapacitacionesPage, 
-  ProyectosPage, DescargasPage, BlogPage, ContactoPage 
+import {
+  NosotrosPage, ServiciosPage, ProductosPage, CapacitacionesPage,
+  ProyectosPage, DescargasPage, BlogPage, ContactoPage
 } from './pages/PublicPages.jsx';
 import MfaPage from './pages/MfaPage.jsx';
 import RegisterPage from './pages/RegisterPage.jsx';
@@ -22,16 +22,10 @@ import ProfilePage from './pages/ProfilePage.jsx';
 import LeadsPage from './pages/crm/LeadsPage.jsx';
 import AdminRequestsPage from './pages/crm/AdminRequestsPage.jsx';
 import AdminQuotationsPage from './pages/crm/AdminQuotationsPage.jsx';
-import ClientModulePage from './pages/client/ClientModulePage.jsx';
 import ClientProjectsPage from './pages/client/ClientProjectsPage.jsx';
 import ClientQuotationsPage from './pages/client/ClientQuotationsPage.jsx';
 import ClientDocumentsPage from './pages/client/ClientDocumentsPage.jsx';
-import { Store, FileText, Package } from 'lucide-react';
 
-/**
- * Protección de rutas con validación de JWT real.
- * Opcionalmente verifica roles específicos.
- */
 const ProtectedRoute = ({ children, requiredRoles }) => {
   const { isAuthenticated, loading, hasRole } = useAuth();
 
@@ -49,7 +43,7 @@ const ProtectedRoute = ({ children, requiredRoles }) => {
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             margin: '0 auto 1rem', animation: 'pulse 1.5s infinite'
           }}>
-            <span style={{ color: 'white', fontWeight: 800, fontSize: '1.3rem' }}>M</span>
+            <span style={{ color: 'white', fontWeight: 800, fontSize: '1.3rem' }}>D</span>
           </div>
           <p>Verificando sesión...</p>
         </div>
@@ -57,9 +51,8 @@ const ProtectedRoute = ({ children, requiredRoles }) => {
     );
   }
 
-  if (!isAuthenticated) return <Navigate to="/" />;
+  if (!isAuthenticated) return <Navigate to="/login" replace />;
 
-  // Verificación de rol opcional
   if (requiredRoles && !hasRole(requiredRoles)) {
     return (
       <div style={{
@@ -82,58 +75,58 @@ const ProtectedRoute = ({ children, requiredRoles }) => {
 
 const App = () => {
   useEffect(() => {
-    // Forzamos el modo claro (light) en toda la aplicación
     document.body.classList.remove('dark');
   }, []);
 
   return (
     <AuthProvider>
-        <BrowserRouter>
-          <Routes>
-            {/* Rutas Públicas (Sitio Web Corporativo) */}
-            <Route path="/" element={<PublicLayout><HomePage /></PublicLayout>} />
-            <Route path="/nosotros" element={<PublicLayout><NosotrosPage /></PublicLayout>} />
-            {/* Login, Registration, Recovery (Full Screen Auth Layout) */}
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/register" element={<RegisterPage />} />
-            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-            <Route path="/servicios" element={<PublicLayout><ServiciosPage /></PublicLayout>} />
-            <Route path="/productos" element={<PublicLayout><ProductosPage /></PublicLayout>} />
-            <Route path="/capacitaciones" element={<PublicLayout><CapacitacionesPage /></PublicLayout>} />
-            <Route path="/proyectos" element={<PublicLayout><ProyectosPage /></PublicLayout>} />
-            <Route path="/descargas" element={<PublicLayout><DescargasPage /></PublicLayout>} />
-            <Route path="/blog" element={<PublicLayout><BlogPage /></PublicLayout>} />
-            <Route path="/contacto" element={<PublicLayout><ContactoPage /></PublicLayout>} />
+      <BrowserRouter>
+        <Routes>
+          {/* Rutas Públicas (Sitio Web Corporativo) */}
+          <Route path="/" element={<PublicLayout><HomePage /></PublicLayout>} />
+          <Route path="/nosotros" element={<PublicLayout><NosotrosPage /></PublicLayout>} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/servicios" element={<PublicLayout><ServiciosPage /></PublicLayout>} />
+          <Route path="/productos" element={<PublicLayout><ProductosPage /></PublicLayout>} />
+          <Route path="/capacitaciones" element={<PublicLayout><CapacitacionesPage /></PublicLayout>} />
+          <Route path="/proyectos" element={<PublicLayout><ProyectosPage /></PublicLayout>} />
+          <Route path="/descargas" element={<PublicLayout><DescargasPage /></PublicLayout>} />
+          <Route path="/blog" element={<PublicLayout><BlogPage /></PublicLayout>} />
+          <Route path="/contacto" element={<PublicLayout><ContactoPage /></PublicLayout>} />
 
-            {/* Autenticación MFA */}
-            <Route path="/mfa" element={<MfaPage />} />
-            
-            {/* Rutas Protegidas — Acceso según RBAC */}
-            <Route path="/dashboard" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
-            <Route path="/inventory" element={<ProtectedRoute requiredRoles={['SUPER_ADMIN', 'OPERATOR']}><InventoryPage /></ProtectedRoute>} />
-            <Route path="/stores" element={<ProtectedRoute requiredRoles={['SUPER_ADMIN', 'OPERATOR']}><StoresPage /></ProtectedRoute>} />
-            <Route path="/staff" element={<Navigate to="/roles" replace />} />
-            <Route path="/audit" element={<ProtectedRoute requiredRoles={['SUPER_ADMIN']}><AuditPage /></ProtectedRoute>} />
-            <Route path="/roles" element={<ProtectedRoute requiredRoles={['SUPER_ADMIN']}><RolesPage /></ProtectedRoute>} />
-            <Route path="/approvals" element={<ProtectedRoute requiredRoles={['SUPER_ADMIN']}><ApprovalsPage /></ProtectedRoute>} />
-            <Route path="/ai-training" element={<ProtectedRoute requiredRoles={['SUPER_ADMIN']}><AITrainingPage /></ProtectedRoute>} />
-            <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
-            
-            {/* Rutas Cliente Exclusivas */}
-            <Route path="/client/projects" element={<ProtectedRoute requiredRoles={['CLIENT']}><ClientProjectsPage /></ProtectedRoute>} />
-            <Route path="/client/quotations" element={<ProtectedRoute requiredRoles={['CLIENT']}><ClientQuotationsPage /></ProtectedRoute>} />
-            <Route path="/client/documents" element={<ProtectedRoute requiredRoles={['CLIENT']}><ClientDocumentsPage /></ProtectedRoute>} />
+          {/* Autenticación MFA */}
+          <Route path="/mfa" element={<MfaPage />} />
 
-            {/* Rutas CRM */}
-            <Route path="/leads" element={<ProtectedRoute requiredRoles={['SUPER_ADMIN', 'OPERATOR']}><LeadsPage /></ProtectedRoute>} />
-            <Route path="/admin/requests" element={<ProtectedRoute requiredRoles={['SUPER_ADMIN', 'OPERATOR']}><AdminRequestsPage /></ProtectedRoute>} />
-            <Route path="/admin/quotations" element={<ProtectedRoute requiredRoles={['SUPER_ADMIN', 'OPERATOR']}><AdminQuotationsPage /></ProtectedRoute>} />
-            {/* Catch-all */}
-            <Route path="*" element={<Navigate to="/" />} />
-          </Routes>
-        </BrowserRouter>
-      </AuthProvider>
-    );
+          {/* Rutas Protegidas — Acceso según RBAC */}
+          <Route path="/dashboard" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
+          <Route path="/inventory" element={<ProtectedRoute requiredRoles={['SUPER_ADMIN', 'OPERATOR']}><InventoryPage /></ProtectedRoute>} />
+          <Route path="/stores" element={<ProtectedRoute requiredRoles={['SUPER_ADMIN', 'OPERATOR']}><StoresPage /></ProtectedRoute>} />
+          <Route path="/staff" element={<Navigate to="/roles" replace />} />
+          <Route path="/audit" element={<ProtectedRoute requiredRoles={['SUPER_ADMIN']}><AuditPage /></ProtectedRoute>} />
+          <Route path="/roles" element={<ProtectedRoute requiredRoles={['SUPER_ADMIN']}><RolesPage /></ProtectedRoute>} />
+          <Route path="/approvals" element={<ProtectedRoute requiredRoles={['SUPER_ADMIN']}><ApprovalsPage /></ProtectedRoute>} />
+          <Route path="/ai-training" element={<ProtectedRoute requiredRoles={['SUPER_ADMIN']}><AITrainingPage /></ProtectedRoute>} />
+          <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
+
+          {/* Rutas Cliente Exclusivas */}
+          <Route path="/client/projects" element={<ProtectedRoute requiredRoles={['CLIENT']}><ClientProjectsPage /></ProtectedRoute>} />
+          <Route path="/client/quotations" element={<ProtectedRoute requiredRoles={['CLIENT']}><ClientQuotationsPage /></ProtectedRoute>} />
+          <Route path="/client/documents" element={<ProtectedRoute requiredRoles={['CLIENT']}><ClientDocumentsPage /></ProtectedRoute>} />
+
+          {/* Rutas CRM */}
+          <Route path="/leads" element={<ProtectedRoute requiredRoles={['SUPER_ADMIN', 'OPERATOR']}><LeadsPage /></ProtectedRoute>} />
+          <Route path="/admin/requests" element={<ProtectedRoute requiredRoles={['SUPER_ADMIN', 'OPERATOR']}><AdminRequestsPage /></ProtectedRoute>} />
+          <Route path="/admin/quotations" element={<ProtectedRoute requiredRoles={['SUPER_ADMIN', 'OPERATOR']}><AdminQuotationsPage /></ProtectedRoute>} />
+          <Route path="/admin/cotizaciones" element={<Navigate to="/admin/quotations" replace />} />
+
+          {/* Catch-all */}
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </BrowserRouter>
+    </AuthProvider>
+  );
 };
 
 export default App;

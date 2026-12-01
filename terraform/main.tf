@@ -1,6 +1,6 @@
 # ============================================================================
 # Dewatering Solutions Platform — Infraestructura como Código (Terraform AWS)
-# Despliega automáticamente EC2 Ubuntu 24.04 + Security Group + Docker Compose
+# Despliega EC2 Ubuntu 24.04 + S3 + IAM Instance Profile + SG + Docker Compose
 # ============================================================================
 
 terraform {
@@ -17,61 +17,7 @@ provider "aws" {
   region = var.aws_region
 }
 
-variable "aws_region" {
-  description = "Región de AWS para desplegar Dewatering Solutions"
-  type        = string
-  default     = "us-east-1"
-}
-
-variable "instance_type" {
-  description = "Tamaño de la instancia EC2 (t3.small o t3.medium recomendado para Docker build)"
-  type        = string
-  default     = "t3.small"
-}
-
-variable "repo_url" {
-  description = "Repositorio GitHub del proyecto"
-  type        = string
-  default     = "https://github.com/0xhazroot/dewatering-solutions.git"
-}
-
-variable "groq_api_key" {
-  description = "Groq API Key para el Asistente Virtual"
-  type        = string
-  sensitive   = true
-  default     = ""
-}
-
-variable "db_host" {
-  description = "Host de la base de datos PostgreSQL"
-  type        = string
-  default     = "localhost"
-}
-
-variable "db_port" {
-  description = "Puerto de la base de datos PostgreSQL"
-  type        = number
-  default     = 5432
-}
-
-variable "db_user" {
-  description = "Usuario de la base de datos PostgreSQL"
-  type        = string
-  default     = "postgres"
-}
-
-variable "db_name" {
-  description = "Nombre de la base de datos"
-  type        = string
-  default     = "dewatering_solutions"
-}
-
-variable "db_password" {
-  description = "Password de la base de datos PostgreSQL"
-  type        = string
-  sensitive   = true
-  default     = "Dewatering@2026"
-}
+data "aws_caller_identity" "current" {}
 
 # 1. Buscar automáticamente la última imagen oficial de Ubuntu 24.04 LTS en AWS
 data "aws_ami" "ubuntu_24_04" {
@@ -89,7 +35,87 @@ data "aws_ami" "ubuntu_24_04" {
   }
 }
 
-# 2. Firewall (Security Group) abriendo puertos Web (80, 443, 8080), API (3000) y SSH (22)
+# 2. Almacenamiento Cloud Privado Amazon S3 (Manuales IA RAG, Dossieres y Adjuntos)
+resource "aws_s3_bucket" "documents" {
+  bucket = "dewatering-solutions-docs-${data.aws_caller_identity.current.account_id}"
+
+  tags = {
+    Name    = "dewatering-solutions-documents"
+    Project = "DewateringSolutions"
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "documents_private" {
+  bucket = aws_s3_bucket.documents.id
+
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "documents_sse" {
+  bucket = aws_s3_bucket.documents.id
+
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+# 3. Rol IAM e Instance Profile Zero-Credential para que EC2 acceda a S3 vía IMDSv2
+resource "aws_iam_role" "ec2_s3_role" {
+  name = "dewatering-ec2-s3-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action = "sts:AssumeRole"
+        Effect = "Allow"
+        Principal = {
+          Service = "ec2.amazonaws.com"
+        }
+      }
+    ]
+  })
+
+  tags = {
+    Project = "DewateringSolutions"
+  }
+}
+
+resource "aws_iam_role_policy" "ec2_s3_policy" {
+  name = "dewatering-ec2-s3-access"
+  role = aws_iam_role.ec2_s3_role.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "BucketListAccess"
+        Effect = "Allow"
+        Action = ["s3:ListBucket", "s3:GetBucketLocation"]
+        Resource = [aws_s3_bucket.documents.arn]
+      },
+      {
+        Sid    = "ObjectReadWriteAccess"
+        Effect = "Allow"
+        Action = ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"]
+        Resource = ["${aws_s3_bucket.documents.arn}/*"]
+      }
+    ]
+  })
+}
+
+resource "aws_iam_instance_profile" "ec2_s3_profile" {
+  name = "dewatering-ec2-s3-profile"
+  role = aws_iam_role.ec2_s3_role.name
+}
+
+# 4. Firewall (Security Group) Zero-Trust: solo puertos Web (80, 443, 8080) y SSH (22)
+# El puerto 3000 del backend y 5432 de PostgreSQL permanecen aislados en Docker Bridge
 resource "aws_security_group" "dewatering_sg" {
   name        = "dewatering-solutions-sg"
   description = "Security Group para Dewatering Solutions Platform (Frontend Nginx + Backend Express)"
@@ -126,9 +152,8 @@ resource "aws_security_group" "dewatering_sg" {
     cidr_blocks = ["0.0.0.0/0"]
   }
 
-
   egress {
-    description = "Salida libre a Internet (PostgreSQL + IA API + Docker Hub)"
+    description = "Salida libre a Internet (AWS S3 + Motores IA + Docker Hub)"
     from_port   = 0
     to_port     = 0
     protocol    = "-1"
@@ -141,19 +166,26 @@ resource "aws_security_group" "dewatering_sg" {
   }
 }
 
-# 3. Llave SSH para acceso al servidor
+# 5. Llave SSH para acceso al servidor
 resource "aws_key_pair" "deployer" {
   key_name   = "dewatering-deployer-key"
   public_key = file("${path.module}/id_rsa_aws.pub")
 }
 
-# 4. Instancia EC2 con aprovisionamiento automático de Docker y el repositorio
+# 6. Instancia EC2 con aprovisionamiento automático de Docker Compose + PostgreSQL 16 (pgvector)
 resource "aws_instance" "dewatering_server" {
   ami                         = data.aws_ami.ubuntu_24_04.id
   instance_type               = var.instance_type
   key_name                    = aws_key_pair.deployer.key_name
   vpc_security_group_ids      = [aws_security_group.dewatering_sg.id]
+  iam_instance_profile        = aws_iam_instance_profile.ec2_s3_profile.name
   associate_public_ip_address = true
+
+  metadata_options {
+    http_endpoint               = "enabled"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 2
+  }
 
   root_block_device {
     volume_size = 20
@@ -168,64 +200,49 @@ resource "aws_instance" "dewatering_server" {
               echo "=== INICIANDO INSTALACIÓN DEWATERING SOLUTIONS ==="
               export DEBIAN_FRONTEND=noninteractive
 
-              # 1. Actualizar e instalar dependencias oficiales de Ubuntu 24.04 LTS
               apt-get update -y
               apt-get install -y docker.io docker-compose-v2 git curl
 
-              # 2. Configurar servicio Docker
               systemctl enable --now docker
               usermod -aG docker ubuntu
 
-              # 3. Clonar repositorio del proyecto
               cd /home/ubuntu
               git clone ${var.repo_url} dewatering-platform
               cd /home/ubuntu/dewatering-platform
 
-              # 4. Crear archivo .env de producción para el Backend
               cat << ENVEOF > backend/.env
 DB_HOST=${var.db_host}
 DB_PORT=${var.db_port}
 DB_USER=${var.db_user}
 DB_PASSWORD=${var.db_password}
 DB_NAME=${var.db_name}
-JWT_SECRET=dewatering_solutions_jwt_secret_2026_super_secure
+DB_SSL=false
+JWT_SECRET=${var.jwt_secret}
 PORT=3000
 NODE_ENV=production
+AWS_REGION=${var.aws_region}
+AWS_S3_BUCKET=${aws_s3_bucket.documents.bucket}
+WHATSAPP_NUMBER=51956710062
 GROQ_API_KEY=${var.groq_api_key}
 GROQ_MODEL=openai/gpt-oss-120b
+GEMINI_API_KEY=${var.gemini_api_key}
 ENVEOF
 
               chown -R ubuntu:ubuntu /home/ubuntu/dewatering-platform
 
-              # 5. Levantar contenedores Docker (Frontend Nginx + Backend Express)
               docker compose -f docker/docker-compose.yml up -d --build
+              docker exec dewatering_solutions_backend npm run db:migrate
+              docker exec dewatering_solutions_backend npm run db:seed
 
               echo "=== DEWATERING SOLUTIONS DESPLEGADO CON ÉXITO ==="
               EOF
+
+  lifecycle {
+    ignore_changes = [ami, user_data]
+  }
 
   tags = {
     Name    = "dewatering-platform-prod"
     Project = "DewateringSolutions"
   }
 }
-
-output "public_ip" {
-  description = "IP Pública del servidor AWS EC2"
-  value       = aws_instance.dewatering_server.public_ip
-}
-
-output "application_url" {
-  description = "URL principal de la plataforma en AWS"
-  value       = "http://${aws_instance.dewatering_server.public_ip}"
-}
-
-output "api_health_url" {
-  description = "URL de verificación de salud de la API"
-  value       = "http://${aws_instance.dewatering_server.public_ip}/api/health"
-}
-
-output "ssh_command" {
-  description = "Comando para conectarse por SSH al servidor EC2"
-  value       = "ssh -i id_rsa_aws ubuntu@${aws_instance.dewatering_server.public_ip}"
-}
-

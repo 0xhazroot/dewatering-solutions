@@ -5,6 +5,13 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
+const isLocalDbHost = ['localhost', '127.0.0.1', 'postgres'].includes(process.env.DB_HOST || '');
+const useDbSsl = process.env.DB_SSL === 'true'
+  ? { rejectUnauthorized: false }
+  : process.env.DB_SSL === 'false' || isLocalDbHost
+    ? false
+    : { rejectUnauthorized: false };
+
 const pool = new Pool({
   host: process.env.DB_HOST,
   port: process.env.DB_PORT,
@@ -13,8 +20,8 @@ const pool = new Pool({
   database: process.env.DB_NAME,
   max: 20,
   idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 4000,
-  ssl: { rejectUnauthorized: false },
+  connectionTimeoutMillis: 5000,
+  ssl: useDbSsl,
 });
 
 pool.on('error', (err) => {
@@ -25,6 +32,7 @@ pool.on('error', (err) => {
 // MOTOR DE BASE DE DATOS EN MEMORIA (FALLBACK AUTOMÁTICO SI SUPABASE ESTÁ PAUSADO)
 // ============================================================================
 const adminHashSync = bcrypt.hashSync('Admin@2026', 10);
+const operatorHashSync = bcrypt.hashSync('Operator@2026', 10);
 const clientHashSync = bcrypt.hashSync('Client@2026', 10);
 
 const memStore = {
@@ -48,7 +56,7 @@ const memStore = {
     {
       id: '22222222-2222-4222-8222-222222222222',
       email: 'operador@dewatering.com',
-      password_hash: adminHashSync,
+      password_hash: operatorHashSync,
       full_name: 'Jorge Ramírez (Ingeniería)',
       phone: '+51 999 111 003',
       company: 'Dewatering Solutions',
@@ -691,12 +699,16 @@ function executeInMemoryQuery(text, params = []) {
   return { rows: [], rowCount: 0 };
 }
 
-let useInMemoryFallback = false;
+let fallbackUntil = 0;
+
+export const getDbEngineState = () => (Date.now() < fallbackUntil ? 'in_memory_fallback' : 'postgresql');
 
 export const query = async (text, params) => {
-  if (!useInMemoryFallback) {
+  if (Date.now() >= fallbackUntil) {
     try {
-      return await pool.query(text, params);
+      const res = await pool.query(text, params);
+      fallbackUntil = 0;
+      return res;
     } catch (err) {
       if (
         err.message?.includes('not found') ||
@@ -707,8 +719,8 @@ export const query = async (text, params) => {
         err.name === 'AggregateError' ||
         err.code === 'XX000'
       ) {
-        console.warn('[Dewatering] ⚡ Supabase en pausa/offline -> Activando Base de Datos en Memoria Local con datos Demo completos.');
-        useInMemoryFallback = true;
+        console.warn('[Dewatering] ⚡ PostgreSQL temporalmente inaccesible -> Usando respaldo en memoria por 30s.');
+        fallbackUntil = Date.now() + 30000;
       } else {
         throw err;
       }

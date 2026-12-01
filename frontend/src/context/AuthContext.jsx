@@ -1,12 +1,9 @@
-import React, { createContext, useState, useContext, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+/* eslint-disable react-refresh/only-export-components */
+import { createContext, useState, useContext, useEffect, useCallback } from 'react';
+import api from '../services/api.js';
 
 const AuthContext = createContext(null);
 
-/**
- * Decodifica un JWT sin librerías externas (solo la parte del payload).
- * No verifica la firma — eso lo hace el backend.
- */
 const decodeJWT = (token) => {
   try {
     const base64Url = token.split('.')[1];
@@ -20,50 +17,101 @@ const decodeJWT = (token) => {
   }
 };
 
-/**
- * Verifica si un token JWT ha expirado
- */
 const isTokenExpired = (token) => {
   const decoded = decodeJWT(token);
   if (!decoded || !decoded.exp) return true;
   return decoded.exp * 1000 < Date.now();
 };
 
-export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(null);
-  const [token, setToken] = useState(null);
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [loading, setLoading] = useState(true);
-
-  // Inicializar desde localStorage al montar
-  useEffect(() => {
-    const storedToken = localStorage.getItem('dewatering_token');
-    if (storedToken && !isTokenExpired(storedToken)) {
-      const decoded = decodeJWT(storedToken);
-      setToken(storedToken);
-      const userId = decoded.userId;
-      const roleOrRoles = decoded.role || decoded.roles;
-      const parsedRoles = Array.isArray(roleOrRoles) ? roleOrRoles : (roleOrRoles ? [roleOrRoles] : []);
-      setUser({
-        id: userId,
-        userId: userId,
+const getInitialSession = () => {
+  const storedToken = localStorage.getItem('dewatering_token');
+  if (storedToken && !isTokenExpired(storedToken)) {
+    const decoded = decodeJWT(storedToken);
+    const roleOrRoles = decoded.role || decoded.roles;
+    const parsedRoles = Array.isArray(roleOrRoles) ? roleOrRoles : (roleOrRoles ? [roleOrRoles] : []);
+    return {
+      token: storedToken,
+      isAuthenticated: true,
+      user: {
+        id: decoded.userId,
+        userId: decoded.userId,
         email: decoded.email,
+        nombre_completo: decoded.full_name || '',
+        company: decoded.company || '',
         roles: parsedRoles,
-        mfa_enabled: decoded.mfa_enabled
-      });
-      setIsAuthenticated(true);
-    } else {
-      // Token expirado o inexistente — limpiar
-      localStorage.removeItem('dewatering_token');
-    }
-    setLoading(false);
+        mfa_enabled: Boolean(decoded.mfa_enabled)
+      }
+    };
+  }
+  if (storedToken) {
+    localStorage.removeItem('dewatering_token');
+  }
+  return { token: null, isAuthenticated: false, user: null };
+};
+
+export const AuthProvider = ({ children }) => {
+  const initial = getInitialSession();
+  const [user, setUser] = useState(initial.user);
+  const [token, setToken] = useState(initial.token);
+  const [isAuthenticated, setIsAuthenticated] = useState(initial.isAuthenticated);
+  const [loading, setLoading] = useState(Boolean(initial.token));
+
+  const applyProfilePayload = useCallback((p) => {
+    if (!p) return;
+    const parsedRoles = p.role ? [p.role] : [];
+    setUser({
+      id: p.id,
+      userId: p.id,
+      email: p.email,
+      full_name: p.full_name || '',
+      nombre_completo: p.full_name || '',
+      company: p.company || '',
+      phone: p.phone || '',
+      position: p.position || '',
+      avatar_url: p.avatar_url || null,
+      roles: parsedRoles,
+      mfa_enabled: Boolean(p.mfa_enabled)
+    });
   }, []);
+
+  const refreshProfile = useCallback(async () => {
+    const currentToken = localStorage.getItem('dewatering_token');
+    if (!currentToken || isTokenExpired(currentToken)) {
+      setLoading(false);
+      return;
+    }
+    try {
+      const res = await api.get('/auth/profile');
+      applyProfilePayload(res.data?.user);
+    } catch {
+      // Mantener sesión decodificada del JWT si la red tarda
+    } finally {
+      setLoading(false);
+    }
+  }, [applyProfilePayload]);
+
+  useEffect(() => {
+    if (!token || isTokenExpired(token)) return undefined;
+    let active = true;
+    api.get('/auth/profile')
+      .then((res) => {
+        if (active) applyProfilePayload(res.data?.user);
+      })
+      .catch(() => {
+        // Mantener sesión decodificada del JWT
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [token, applyProfilePayload]);
 
   const login = useCallback((newToken, userData) => {
     localStorage.setItem('dewatering_token', newToken);
     setToken(newToken);
-    
-    // Priorizar datos del response del backend; fallback a decodificar JWT
+
     const decoded = decodeJWT(newToken);
     const userId = userData?.id || decoded?.userId;
     const roleOrRoles = userData?.role || decoded?.role || userData?.roles || decoded?.roles;
@@ -71,14 +119,17 @@ export const AuthProvider = ({ children }) => {
 
     setUser({
       id: userId,
-      userId: userId,
+      userId,
       email: userData?.email || decoded?.email,
+      full_name: userData?.full_name || userData?.nombre_completo || '',
       nombre_completo: userData?.full_name || userData?.nombre_completo || decoded?.nombre_completo || '',
       company: userData?.company || decoded?.company || '',
+      avatar_url: userData?.avatar_url || null,
       roles: parsedRoles,
-      mfa_enabled: userData?.mfa_enabled || decoded?.mfa_enabled
+      mfa_enabled: Boolean(userData?.mfa_enabled ?? decoded?.mfa_enabled)
     });
     setIsAuthenticated(true);
+    setLoading(false);
   }, []);
 
   const logout = useCallback(() => {
@@ -88,18 +139,11 @@ export const AuthProvider = ({ children }) => {
     setIsAuthenticated(false);
   }, []);
 
-  /**
-   * Verificar si el usuario tiene al menos uno de los roles dados
-   * @param {string[]} requiredRoles 
-   */
   const hasRole = useCallback((requiredRoles) => {
     if (!user || !user.roles) return false;
     return user.roles.some(role => requiredRoles.includes(role));
   }, [user]);
 
-  /**
-   * Obtener el rol principal (mayor privilegio)
-   */
   const primaryRole = user?.roles?.includes('SUPER_ADMIN') ? 'SUPER_ADMIN'
     : user?.roles?.includes('OPERATOR') ? 'OPERATOR'
     : user?.roles?.includes('CLIENT') ? 'CLIENT'
@@ -115,15 +159,13 @@ export const AuthProvider = ({ children }) => {
       logout,
       hasRole,
       primaryRole,
+      refreshProfile
     }}>
       {children}
     </AuthContext.Provider>
   );
 };
 
-/**
- * Hook para consumir el contexto de autenticación
- */
 export const useAuth = () => {
   const context = useContext(AuthContext);
   if (!context) {

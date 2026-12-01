@@ -1,8 +1,9 @@
 # Dependencies
 node_modules/
 
-# Build output
+# Build output & local uploads
 dist/
+backend/uploads/
 
 # Environment variables (NEVER commit)
 .env

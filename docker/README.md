@@ -1,32 +1,28 @@
-# ☁️ Dewatering Solutions Cloud & Infrastructure
+# ☁️ Dewatering Solutions — Docker & Cloud Infrastructure
 
-Este directorio contiene la configuración de infraestructura y despliegue del proyecto.
+Este directorio contiene la orquestación de contenedores de **Dewatering Solutions Platform** (Frontend Nginx Alpine + Backend Node.js 22 Express 5 + PostgreSQL 16 con `pgvector`).
 
 ## 🐳 Docker Compose
 
-Para facilitar el desarrollo y despliegue, utilizamos Docker Compose.
-
 ### 🛠️ Desarrollo Local (con Hot-Reload)
-Para correr el proyecto en modo desarrollo (con recarga automática al editar código):
+Ejecutar desde la raíz del proyecto:
 
 ```bash
-docker-compose -f cloud/docker-compose.dev.yml up -d
+docker compose -f docker/docker-compose.dev.yml up -d
 ```
 
-- **Frontend:** http://localhost:5173
-- **Backend:** http://localhost:3000
+- **Frontend (Vite HMR):** http://localhost:5173
+- **Backend (Express API):** http://localhost:3000/api/health
+- **PostgreSQL 16 (`pgvector`):** `localhost:5432`
 
-### 🚀 Producción
-Para simular o desplegar el entorno de producción (Backend + Nginx):
+### 🚀 Producción (AWS EC2 / Staging)
+Levanta el stack completo con Multi-Stage Build en Nginx, Backend aislado y PostgreSQL 16 persistente:
 
 ```bash
-docker-compose -f cloud/docker-compose.yml up -d
+docker compose -f docker/docker-compose.yml up -d --build
+docker exec dewatering_solutions_backend npm run db:migrate
+docker exec dewatering_solutions_backend npm run db:seed
 ```
 
----
-
-## 📈 Próximas Mejoras (Enterprise Level)
-1. **CI/CD Pipelines:** Automatización de pruebas y despliegue en GitHub Actions.
-2. **Audit Logging:** Registro de todas las acciones críticas de los usuarios.
-3. **Redis Caching:** Optimización de velocidad para consultas frecuentes.
-4. **Monitoring:** Integración con herramientas como Prometheus o Grafana.
+- **Plataforma Unificada (Nginx Reverse Proxy):** http://localhost:80
+- **Health Check (BD + AWS S3):** http://localhost:80/api/health

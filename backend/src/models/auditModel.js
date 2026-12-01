@@ -1,5 +1,14 @@
 import { query } from '../config/db.js';
 
+const ENTITY_MAP = {
+  Usuarios: 'USER',
+  Inventario: 'PRODUCT',
+  Leads: 'LEAD',
+  Cotizaciones: 'QUOTATION',
+  Proyectos: 'PROJECT',
+  Documentos: 'DOCUMENT'
+};
+
 class AuditModel {
   async createLog(userId, action, entity, entityId, oldData, newData, ipAddress) {
     const sql = `
@@ -11,7 +20,7 @@ class AuditModel {
       userId || null,
       action,
       entity,
-      entityId || null,
+      entityId ? String(entityId) : null,
       oldData ? JSON.stringify(oldData) : null,
       newData ? JSON.stringify(newData) : null,
       ipAddress || null
@@ -29,13 +38,17 @@ class AuditModel {
     const params = [];
     let idx = 1;
 
-    if (filters.entity) {
+    const rawEntity = filters.entity || filters.entidad;
+    const entity = ENTITY_MAP[rawEntity] || rawEntity;
+    const action = filters.action || filters.accion;
+
+    if (entity) {
       sql += ` AND a.entity = $${idx++}`;
-      params.push(filters.entity);
+      params.push(entity);
     }
-    if (filters.action) {
+    if (action) {
       sql += ` AND a.action = $${idx++}`;
-      params.push(filters.action);
+      params.push(action);
     }
     if (filters.user_id) {
       sql += ` AND a.user_id = $${idx++}`;
@@ -51,7 +64,7 @@ class AuditModel {
     }
 
     sql += ` ORDER BY a.created_at DESC LIMIT $${idx}`;
-    params.push(filters.limit || 100);
+    params.push(Number(filters.limit) || 100);
 
     const result = await query(sql, params);
     return result.rows;

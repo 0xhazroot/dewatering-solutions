@@ -28,7 +28,8 @@ La plataforma se encuentra actualmente desplegada y operativa en la nube de **Am
 
 * **URL Pública en Producción**: [http://13.222.164.169](http://13.222.164.169)
 * **Instancia AWS**: Amazon EC2 `t3.small` (Ubuntu 24.04 LTS) — Región `us-east-1`
-* **Orquestación**: Docker Compose con Nginx Reverse Proxy (`frontend`) y Node.js 22 Express (`backend`)
+* **Almacenamiento Cloud**: Bucket privado Amazon S3 (`AES-256` + `IAM Instance Profile` + `Presigned URLs`)
+* **Orquestación**: Docker Compose (`Nginx Alpine` + `Node.js 22 Express 5` + `PostgreSQL 16 pgvector`)
 * **Aprovisionamiento**: Infraestructura como Código (IaC) automatizada con **Terraform**
 
 ---
@@ -65,9 +66,10 @@ flowchart TB
         ENG["Motores Industriales<br/>• PDFKit + QRCode (Dossier ISO 9001 y Cotizaciones)<br/>• Speakeasy TOTP (MFA / 2FA)<br/>• Balance Metalúrgico de Pulpas"]
     end
 
-    subgraph External["Servicios Cloud Gestionados & Motores IA"]
+    subgraph External["Persistencia Vectorial, AWS S3 & Motores IA"]
         PG[("PostgreSQL 16 Relacional<br/>Pool Nativo 'pg' (13 Tablas)")]
-        VEC[("Extensión pgvector<br/>Índice IVFFlat (768 dims)")]
+        VEC[("Extensión pgvector<br/>Índice HNSW (768 dims)")]
+        S3[("Amazon S3 Bucket Privado<br/>AES-256 + IAM Role + Presigned URLs")]
         GROQ["Groq Cloud API<br/>Inferencia Ultrarrápida (GPT-OSS-120B / Qwen)"]
         GEM["Google Gemini API<br/>Embeddings Vectoriales + Visión OCR"]
     end
@@ -78,6 +80,7 @@ flowchart TB
     CTRL --> ENG
     CTRL -->|"Consultas SQL Parametrizadas"| PG
     CTRL -->|"Similitud Coseno (<=>)"| VEC
+    CTRL -->|"Upload / Presigned URL"| S3
     CTRL -->|"Inferencia LLM en Tiempo Real"| GROQ
     CTRL -->|"Vectorización & OCR Documental"| GEM
 ```
@@ -119,11 +122,11 @@ sequenceDiagram
 
     rect rgb(255, 250, 240)
         Note over Ctrl,CRM: 3. Ejecución Transaccional Autónoma
-        Ctrl->>CRM: INSERT INTO leads (status: 'NEW', priority: 'HIGH', source: 'CHATBOT_AI')
-        Ctrl->>CRM: INSERT INTO quotations (Filtro FPA-1500, USD $85,000 + IGV)
+        Ctrl->>CRM: INSERT INTO leads (status: 'NEW', priority: 'URGENT', source: 'AI_AGENT')
+        Ctrl->>CRM: INSERT INTO quotations (Filtro FPA-1500, USD $85,000 + IGV, status: 'SENT')
     end
 
-    Ctrl-->>UI: HTTP 200 { response, action: 'DOWNLOAD_QUOTE', quoteId: 'COT-2026-XXXX' }
+    Ctrl-->>UI: HTTP 200 { response, agentAction: { quotationNumber: 'COT-2026-XXXX', pdfUrl }, calcResult }
     UI-->>Minero: Muestra balance metalúrgico + Botón de Descarga Directa de PDF con QR + WhatsApp
 ```
 
@@ -183,33 +186,35 @@ flowchart LR
 
     subgraph AWS["AWS Cloud (us-east-1)"]
         subgraph TF["Aprovisionado con Terraform (terraform/)"]
-            subgraph SG["Security Group (dewatering-solutions-sg)<br/>Inbound: 80, 443, 8080, 3000, 22"]
-                subgraph EC2["Instancia Amazon EC2 (t3.small)<br/>IP Pública: 13.222.164.169 (Ubuntu 24.04 LTS)"]
+            subgraph SG["Security Group (dewatering-solutions-sg)<br/>Inbound: 80, 443, 8080, 22 (3000 y 5432 cerrados)"]
+                subgraph EC2["Instancia Amazon EC2 (t3.small + IAM Profile)<br/>IP Pública: 13.222.164.169 (Ubuntu 24.04 LTS)"]
                     subgraph DockerNet["Red Docker: dewatering_solutions_network (bridge)"]
                         FE["Contenedor Frontend (Nginx Alpine)<br/>• Puerto 80 / 8080 público<br/>• Single Page Application (/dist)<br/>• Reverse Proxy (/api -> backend:3000)"]
                         BE["Contenedor Backend (Node.js 22 LTS)<br/>• Express 5 REST API en :3000<br/>• Aislado del acceso público directo"]
+                        DB[("Contenedor PostgreSQL 16 + pgvector<br/>• Puerto :5432 interno + Volumen EBS gp3<br/>• Índice HNSW 768 dims")]
                     end
                 end
             end
+            S3B[("Amazon S3 Bucket Privado<br/>• Cifrado AES-256<br/>• Acceso vía IAM Role (IMDSv2)")]
         end
     end
 
-    subgraph ManagedCloud["Servicios Externos Gestionados (TLS / SSL)"]
-        DB[("PostgreSQL 16 + pgvector (Puerto 5432 SSL)")]
+    subgraph ManagedCloud["Servicios Externos de IA (TLS / SSL)"]
         GROQ_API["Groq AI Cloud (Inferencia LLM)"]
-        GEM_API["Google Gemini Cloud (Embeddings)"]
+        GEM_API["Google Gemini Cloud (Embeddings & OCR)"]
     end
 
     USR -->|"HTTP :80"| FE
     FE -->|"Tráfico Interno Bridge http://backend:3000"| BE
-    BE -->|"Pool PG (SSL)"| DB
+    BE -->|"Pool PG Interno"| DB
+    BE -->|"AWS SDK v3 (IAM Role)"| S3B
     BE -->|"HTTPS Bearer Auth"| GROQ_API
     BE -->|"HTTPS API Key"| GEM_API
 ```
 
 ### Infraestructura como Código con Terraform (`terraform/`):
-* **`terraform/main.tf`**: Búsqueda dinámica de AMI oficial de Ubuntu 24.04 LTS, creación de par de claves SSH (`deployer`), configuración de Security Group con puertos autorizados (`80`, `443`, `8080`, `3000`, `22`), aprovisionamiento de volumen SSD `gp3` de 20 GB y script de arranque `user_data`.
-* **`terraform/variables.tf`**: Variables parametrizadas y tipadas para tipo de instancia, región (`us-east-1`), claves de API y credenciales de base de datos protegidas con flag `sensitive = true`.
+* **`terraform/main.tf`**: Búsqueda dinámica de AMI oficial de Ubuntu 24.04 LTS, bucket privado Amazon S3 con cifrado `AES-256`, `IAM Role` + `Instance Profile` (`IMDSv2`), configuración de Security Group Zero-Trust (`80`, `443`, `8080`, `22`), volumen SSD `gp3` de 20 GB y script de arranque `user_data`.
+* **`terraform/variables.tf`** y **`terraform/outputs.tf`**: Variables parametrizadas con `sensitive = true` y salidas de IP pública, endpoint de salud y nombre del bucket S3.
 
 ---
 
@@ -252,7 +257,7 @@ El esquema relacional completo se encuentra definido en [`database/database.sql`
 8. **`documents`**: Repositorio de fichas técnicas, manuales de equipo y dossieres de calidad industrial.
 9. **`chatbot_conversations`**: Registro de sesiones del Ingeniero Virtual y fragmentos de contexto utilizados.
 10. **`audit_logs`**: Bitácora inmutable de auditoría con instantáneas `old_data` y `new_data` en `JSONB`.
-11. **`document_embeddings`**: Almacén vectorial `vector(768)` con índice `IVFFlat` para búsqueda semántica por similitud coseno.
+11. **`document_embeddings`**: Almacén vectorial `vector(768)` con índice `HNSW` para búsqueda semántica por similitud coseno.
 12. **`stores`**: Sedes y sucursales operativas para control de jurisdicción por atributos (ABAC).
 13. **`ai_training_jobs`**: Cola de procesamiento asíncrono para ingesta de documentos de entrenamiento IA (`PENDING` → `EXTRACTING` → `EMBEDDING` → `COMPLETED`).
 

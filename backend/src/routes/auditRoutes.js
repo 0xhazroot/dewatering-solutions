@@ -5,7 +5,7 @@ import { requireRole } from '../middlewares/rbacMiddleware.js';
 
 const router = Router();
 router.use(requireAuth);
-router.use(requireRole(['SUPER_ADMIN', 'ADMIN']));
+router.use(requireRole(['SUPER_ADMIN']));
 
 router.get('/', auditCtrl.getAll);
 router.get('/stats', auditCtrl.getStats);

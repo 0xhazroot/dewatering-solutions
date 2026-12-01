@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { Check, X, Eye, EyeOff } from 'lucide-react';
 import api from '../services/api.js';
@@ -33,7 +33,7 @@ const RegisterPage = () => {
       { label: 'Mínimo 8 caracteres', valid: p.length >= 8 },
       { label: 'Al menos 1 mayúscula (A-Z)', valid: /[A-Z]/.test(p) },
       { label: 'Al menos 1 número (0-9)', valid: /\d/.test(p) },
-      { label: 'Al menos 1 especial (@$!%*?&)', valid: /[@$!%*?&]/.test(p) },
+      { label: 'Al menos 1 carácter especial (@#$!%*?&._-)', valid: /[^A-Za-z0-9]/.test(p) },
     ];
   }, [form.password]);
   const allPass = rules.every(r => r.valid);

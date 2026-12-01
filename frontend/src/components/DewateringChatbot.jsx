@@ -1,6 +1,7 @@
-import React, { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { Send, X, MessageSquare, Loader2, Download, ExternalLink, ThumbsUp, ThumbsDown, Sparkles, Calculator, FileText, PhoneCall, Paperclip, FileCheck } from 'lucide-react';
-import api from '../services/api';
+import Swal from 'sweetalert2';
+import api from '../services/api.js';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
@@ -22,23 +23,23 @@ const QUICK_ACTIONS = [
   }
 ];
 
+const SESSION_ID = `sess_${Math.random().toString(36).slice(2, 11)}`;
+
 const DewateringChatbot = () => {
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState([
     {
       role: 'model',
-      text: '¡Hola! Soy el **Ingeniero Virtual** de Dewatering Solutions.\n\nPuedo ayudarte con especificaciones de equipos, dimensionamiento de caudales, análisis de manuales/fotos o generar una cotización para tu proyecto. ¿En qué te puedo asesorar hoy?',
+      text: '¡Hola! Soy el **Ingeniero Virtual** de Dewatering Solutions.\n\nPuedo ayudarte con especificaciones de equipos, dimensionamiento metalúrgico de caudales, análisis de manuales/fotos o emitir en vivo una pre-cotización oficial con código QR. ¿En qué te asesoro hoy?',
       sources: []
     }
   ]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [attachment, setAttachment] = useState(null); // { name, type, data, preview }
+  const [attachment, setAttachment] = useState(null);
   const [feedbackGiven, setFeedbackGiven] = useState({});
   const messagesEndRef = useRef(null);
   const fileInputRef = useRef(null);
-
-  const apiBase = import.meta.env.VITE_API_URL || (import.meta.env.PROD ? '/api' : 'http://localhost:3000/api');
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -55,13 +56,18 @@ const DewateringChatbot = () => {
     if (!file) return;
 
     if (file.size > 8 * 1024 * 1024) {
-      alert('El archivo no debe exceder los 8 MB.');
+      Swal.fire({
+        icon: 'warning',
+        title: 'Archivo demasiado grande',
+        text: 'El archivo adjunto no debe exceder los 8 MB.',
+        confirmButtonColor: '#2563eb'
+      });
       return;
     }
 
     const reader = new FileReader();
     reader.onload = () => {
-      const resultStr = reader.result;
+      const resultStr = String(reader.result || '');
       const base64Data = resultStr.split(',')[1];
       setAttachment({
         name: file.name,
@@ -100,6 +106,7 @@ const DewateringChatbot = () => {
     try {
       const history = messages.slice(1).map(m => ({ role: m.role, text: m.text }));
       const response = await api.post('/chat', {
+        sessionId: SESSION_ID,
         message: textToSend,
         history,
         attachment: currentAttach
@@ -116,17 +123,18 @@ const DewateringChatbot = () => {
         {
           role: 'model',
           text: response.data.response,
+          conversationId: response.data.conversationId || null,
           agentAction: response.data.agentAction || null,
           calcResult: response.data.calcResult || null,
           sources: response.data.sources || []
         }
       ]);
-    } catch (error) {
+    } catch {
       setMessages(prev => [
         ...prev,
         {
           role: 'model',
-          text: 'Lo siento, hubo un error al procesar su consulta. Por favor intente más tarde o contacte a soporte.'
+          text: 'Lo siento, hubo un inconveniente al procesar su consulta técnica. Intente nuevamente o escríbanos directo por WhatsApp.'
         }
       ]);
     } finally {
@@ -139,26 +147,21 @@ const DewateringChatbot = () => {
     await sendMessageText(input, attachment);
   };
 
-  const handleFeedback = async (idx, helpful) => {
+  const handleFeedback = async (idx, helpful, conversationId) => {
     setFeedbackGiven(prev => ({ ...prev, [idx]: helpful ? 'up' : 'down' }));
     try {
-      await api.post('/chat/feedback', { messageIndex: idx, helpful });
-    } catch (_) {}
-  };
-
-  const getFullPdfUrl = (pdfUrl) => {
-    if (!pdfUrl) return '#';
-    if (pdfUrl.startsWith('http')) return pdfUrl;
-    const cleanBase = apiBase.replace(/\/api\/?$/, '');
-    return `${cleanBase}${pdfUrl}`;
+      await api.post('/chat/feedback', { conversationId, messageIndex: idx, helpful });
+    } catch {
+      // Telemetría no bloqueante
+    }
   };
 
   return (
     <>
-      {/* Botón flotante para abrir el chat */}
       {!isOpen && (
         <button
           onClick={() => setIsOpen(true)}
+          title="Abrir Ingeniero Virtual IA"
           style={{
             position: 'fixed',
             bottom: '2rem',
@@ -174,13 +177,12 @@ const DewateringChatbot = () => {
             alignItems: 'center',
             justifyContent: 'center',
             zIndex: 9999,
-            transition: 'transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275)',
             overflow: 'hidden',
             padding: 0,
             animation: 'floatAnimation 3s ease-in-out infinite'
           }}
-          onMouseOver={e => (e.currentTarget.style.animationPlayState = 'paused')}
-          onMouseOut={e => (e.currentTarget.style.animationPlayState = 'running')}
+          onMouseOver={e => { e.currentTarget.style.animationPlayState = 'paused'; }}
+          onMouseOut={e => { e.currentTarget.style.animationPlayState = 'running'; }}
         >
           <style>
             {`
@@ -193,17 +195,12 @@ const DewateringChatbot = () => {
           </style>
           <img
             src="/chatbot-mascot.png"
-            alt="Chatbot"
-            style={{
-              width: '100%',
-              height: '100%',
-              objectFit: 'cover'
-            }}
+            alt="Ingeniero Virtual"
+            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
           />
         </button>
       )}
 
-      {/* Ventana de Chat Flotante */}
       {isOpen && (
         <div
           style={{
@@ -224,7 +221,6 @@ const DewateringChatbot = () => {
             border: '1px solid var(--border-color)'
           }}
         >
-          {/* Header del Chat */}
           <div
             style={{
               background: 'var(--accent-gradient)',
@@ -255,13 +251,13 @@ const DewateringChatbot = () => {
                 <h3 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 700 }}>Ingeniero Virtual</h3>
                 <span style={{ fontSize: '0.73rem', opacity: 0.9, display: 'flex', alignItems: 'center', gap: '5px' }}>
                   <span style={{ width: 7, height: 7, backgroundColor: '#4ade80', borderRadius: '50%', display: 'inline-block' }}></span>
-                  En línea
+                  En línea · Agente RAG
                 </span>
               </div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
               <a
-                href="https://wa.me/51987654321?text=Hola%20Dewatering%20Solutions,%20vengo%20del%20Ingeniero%20Virtual%20IA%20y%20deseo%20atenci%C3%B3n%20comercial."
+                href="https://wa.me/51956710062?text=Hola%20Dewatering%20Solutions,%20vengo%20del%20Ingeniero%20Virtual%20IA%20y%20deseo%20atenci%C3%B3n%20comercial."
                 target="_blank"
                 rel="noopener noreferrer"
                 title="Hablar por WhatsApp Business"
@@ -272,7 +268,6 @@ const DewateringChatbot = () => {
                   padding: '5px 8px',
                   fontSize: '0.72rem',
                   fontWeight: 700,
-                  textDecoration: 'none',
                   display: 'flex',
                   alignItems: 'center',
                   gap: '4px'
@@ -289,7 +284,6 @@ const DewateringChatbot = () => {
             </div>
           </div>
 
-          {/* Área de mensajes */}
           <div
             style={{
               flex: 1,
@@ -329,6 +323,7 @@ const DewateringChatbot = () => {
                 )}
 
                 <div
+                  className={msg.role === 'model' ? 'chatbot-markdown' : undefined}
                   style={{
                     maxWidth: '88%',
                     padding: '0.85rem 1rem',
@@ -363,36 +358,36 @@ const DewateringChatbot = () => {
                       <ReactMarkdown
                         remarkPlugins={[remarkGfm]}
                         components={{
-                          p: ({ node, ...props }) => <p style={{ margin: '0 0 8px 0', lineHeight: 1.55 }} {...props} />,
-                          ul: ({ node, ...props }) => <ul style={{ margin: '0 0 10px 0', paddingLeft: '18px' }} {...props} />,
-                          ol: ({ node, ...props }) => <ol style={{ margin: '0 0 10px 0', paddingLeft: '18px' }} {...props} />,
-                          li: ({ node, ...props }) => <li style={{ marginBottom: '4px' }} {...props} />,
-                          h3: ({ node, ...props }) => <h3 style={{ margin: '12px 0 6px 0', fontSize: '0.96rem', fontWeight: 700, color: 'var(--accent-primary)', borderBottom: '1px solid var(--border-color)', paddingBottom: '3px' }} {...props} />,
-                          h4: ({ node, ...props }) => <h4 style={{ margin: '10px 0 4px 0', fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-primary)' }} {...props} />,
-                          strong: ({ node, ...props }) => <strong style={{ fontWeight: 600, color: 'var(--accent-primary)' }} {...props} />,
-                          table: ({ node, ...props }) => (
+                          p: (props) => <p style={{ margin: '0 0 8px 0', lineHeight: 1.55 }} {...props} />,
+                          ul: (props) => <ul style={{ margin: '0 0 10px 0', paddingLeft: '18px' }} {...props} />,
+                          ol: (props) => <ol style={{ margin: '0 0 10px 0', paddingLeft: '18px' }} {...props} />,
+                          li: (props) => <li style={{ marginBottom: '4px' }} {...props} />,
+                          h3: (props) => <h3 style={{ margin: '12px 0 6px 0', fontSize: '0.96rem', fontWeight: 700, color: 'var(--accent-primary)', borderBottom: '1px solid var(--border-color)', paddingBottom: '3px' }} {...props} />,
+                          h4: (props) => <h4 style={{ margin: '10px 0 4px 0', fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-primary)' }} {...props} />,
+                          strong: (props) => <strong style={{ fontWeight: 600, color: 'var(--accent-primary)' }} {...props} />,
+                          table: (props) => (
                             <div style={{ overflowX: 'auto', margin: '10px 0', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
                               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }} {...props} />
                             </div>
                           ),
-                          thead: ({ node, ...props }) => <thead style={{ backgroundColor: 'var(--bg-secondary)', borderBottom: '2px solid var(--border-color)' }} {...props} />,
-                          th: ({ node, ...props }) => <th style={{ padding: '6px 10px', textAlign: 'left', fontWeight: 700, color: 'var(--text-primary)' }} {...props} />,
-                          td: ({ node, ...props }) => <td style={{ padding: '6px 10px', borderBottom: '1px solid var(--border-color)', color: 'var(--text-secondary)' }} {...props} />,
-                          pre: ({ node, ...props }) => (
+                          thead: (props) => <thead style={{ backgroundColor: 'var(--bg-secondary)', borderBottom: '2px solid var(--border-color)' }} {...props} />,
+                          th: (props) => <th style={{ padding: '6px 10px', textAlign: 'left', fontWeight: 700, color: 'var(--text-primary)' }} {...props} />,
+                          td: (props) => <td style={{ padding: '6px 10px', borderBottom: '1px solid var(--border-color)', color: 'var(--text-secondary)' }} {...props} />,
+                          pre: (props) => (
                             <pre style={{ backgroundColor: '#0f172a', color: '#38bdf8', padding: '8px 12px', borderRadius: '8px', fontSize: '0.76rem', overflowX: 'auto', margin: '8px 0', fontFamily: 'monospace' }} {...props} />
                           ),
-                          code: ({ node, inline, ...props }) => (
-                            inline
-                              ? <code style={{ backgroundColor: 'var(--bg-secondary)', color: 'var(--accent-primary)', padding: '2px 5px', borderRadius: '4px', fontSize: '0.8rem', border: '1px solid var(--border-color)', fontFamily: 'monospace' }} {...props} />
-                              : <code {...props} />
-                          ),
-                          hr: ({ node, ...props }) => <hr style={{ border: 'none', borderTop: '1px solid var(--border-color)', margin: '10px 0' }} {...props} />
+                          code: ({ className, children, ...props }) => {
+                            const isBlock = Boolean(className) || String(children).includes('\n');
+                            return isBlock
+                              ? <code className={className} {...props}>{children}</code>
+                              : <code style={{ backgroundColor: 'var(--bg-secondary)', color: 'var(--accent-primary)', padding: '2px 5px', borderRadius: '4px', fontSize: '0.8rem', border: '1px solid var(--border-color)', fontFamily: 'monospace' }} {...props}>{children}</code>;
+                          },
+                          hr: (props) => <hr style={{ border: 'none', borderTop: '1px solid var(--border-color)', margin: '10px 0' }} {...props} />
                         }}
                       >
                         {msg.text}
                       </ReactMarkdown>
 
-                      {/* Tarjeta de Acción Transaccional del Agente IA (Descarga PDF + WhatsApp) */}
                       {msg.agentAction && msg.agentAction.type === 'QUOTATION_CREATED' && (
                         <div
                           style={{
@@ -412,7 +407,7 @@ const DewateringChatbot = () => {
                           </div>
                           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                             <a
-                              href={getFullPdfUrl(msg.agentAction.pdfUrl)}
+                              href={msg.agentAction.pdfUrl}
                               target="_blank"
                               rel="noopener noreferrer"
                               style={{
@@ -426,8 +421,7 @@ const DewateringChatbot = () => {
                                 padding: '7px 10px',
                                 borderRadius: '8px',
                                 fontSize: '0.76rem',
-                                fontWeight: 600,
-                                textDecoration: 'none'
+                                fontWeight: 600
                               }}
                             >
                               <Download size={14} /> Descargar PDF (QR)
@@ -447,8 +441,7 @@ const DewateringChatbot = () => {
                                 padding: '7px 10px',
                                 borderRadius: '8px',
                                 fontSize: '0.76rem',
-                                fontWeight: 600,
-                                textDecoration: 'none'
+                                fontWeight: 600
                               }}
                             >
                               <ExternalLink size={14} /> Enviar a WhatsApp
@@ -457,72 +450,57 @@ const DewateringChatbot = () => {
                         </div>
                       )}
 
-                      {/* Botones de Feedback con Efecto Hover Zoom (Azul / Rojo) */}
-                      <div
-                        style={{
-                          marginTop: '6px',
-                          paddingTop: '6px',
-                          borderTop: '1px solid var(--border-color)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'flex-end',
-                          gap: '12px'
-                        }}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => handleFeedback(idx, true)}
-                          title="Me gusta"
+                      {idx > 0 && (
+                        <div
                           style={{
-                            background: 'none',
-                            border: 'none',
-                            cursor: 'pointer',
-                            padding: '4px',
-                            color: feedbackGiven[idx] === 'up' ? '#2563eb' : 'var(--text-secondary)',
-                            display: 'inline-flex',
+                            marginTop: '6px',
+                            paddingTop: '6px',
+                            borderTop: '1px solid var(--border-color)',
+                            display: 'flex',
                             alignItems: 'center',
-                            justifyContent: 'center',
-                            transition: 'all 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275)'
-                          }}
-                          onMouseEnter={e => {
-                            e.currentTarget.style.transform = 'scale(1.35)';
-                            e.currentTarget.style.color = '#2563eb';
-                          }}
-                          onMouseLeave={e => {
-                            e.currentTarget.style.transform = 'scale(1)';
-                            e.currentTarget.style.color = feedbackGiven[idx] === 'up' ? '#2563eb' : 'var(--text-secondary)';
+                            justifyContent: 'flex-end',
+                            gap: '12px'
                           }}
                         >
-                          <ThumbsUp size={15} />
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() => handleFeedback(idx, true, msg.conversationId)}
+                            title="Respuesta útil"
+                            style={{
+                              background: 'none',
+                              border: 'none',
+                              cursor: 'pointer',
+                              padding: '4px',
+                              color: feedbackGiven[idx] === 'up' ? '#2563eb' : 'var(--text-secondary)',
+                              display: 'inline-flex',
+                              transition: 'transform 0.2s'
+                            }}
+                            onMouseEnter={e => { e.currentTarget.style.transform = 'scale(1.3)'; e.currentTarget.style.color = '#2563eb'; }}
+                            onMouseLeave={e => { e.currentTarget.style.transform = 'scale(1)'; e.currentTarget.style.color = feedbackGiven[idx] === 'up' ? '#2563eb' : 'var(--text-secondary)'; }}
+                          >
+                            <ThumbsUp size={15} />
+                          </button>
 
-                        <button
-                          type="button"
-                          onClick={() => handleFeedback(idx, false)}
-                          title="No me gusta"
-                          style={{
-                            background: 'none',
-                            border: 'none',
-                            cursor: 'pointer',
-                            padding: '4px',
-                            color: feedbackGiven[idx] === 'down' ? '#ef4444' : 'var(--text-secondary)',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            transition: 'all 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275)'
-                          }}
-                          onMouseEnter={e => {
-                            e.currentTarget.style.transform = 'scale(1.35)';
-                            e.currentTarget.style.color = '#ef4444';
-                          }}
-                          onMouseLeave={e => {
-                            e.currentTarget.style.transform = 'scale(1)';
-                            e.currentTarget.style.color = feedbackGiven[idx] === 'down' ? '#ef4444' : 'var(--text-secondary)';
-                          }}
-                        >
-                          <ThumbsDown size={15} />
-                        </button>
-                      </div>
+                          <button
+                            type="button"
+                            onClick={() => handleFeedback(idx, false, msg.conversationId)}
+                            title="Mejorar respuesta"
+                            style={{
+                              background: 'none',
+                              border: 'none',
+                              cursor: 'pointer',
+                              padding: '4px',
+                              color: feedbackGiven[idx] === 'down' ? '#ef4444' : 'var(--text-secondary)',
+                              display: 'inline-flex',
+                              transition: 'transform 0.2s'
+                            }}
+                            onMouseEnter={e => { e.currentTarget.style.transform = 'scale(1.3)'; e.currentTarget.style.color = '#ef4444'; }}
+                            onMouseLeave={e => { e.currentTarget.style.transform = 'scale(1)'; e.currentTarget.style.color = feedbackGiven[idx] === 'down' ? '#ef4444' : 'var(--text-secondary)'; }}
+                          >
+                            <ThumbsDown size={15} />
+                          </button>
+                        </div>
+                      )}
                     </>
                   )}
                 </div>
@@ -530,38 +508,17 @@ const DewateringChatbot = () => {
             ))}
             {isLoading && (
               <div style={{ display: 'flex', justifyContent: 'flex-start', alignItems: 'center', gap: '8px' }}>
-                <div
-                  style={{
-                    width: 28,
-                    height: 28,
-                    borderRadius: '50%',
-                    flexShrink: 0,
-                    background: 'var(--accent-light)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center'
-                  }}
-                >
-                  <Loader2 size={14} color="var(--accent-primary)" className="animate-spin" style={{ animation: 'spin 1s linear infinite' }} />
+                <div style={{ width: 28, height: 28, borderRadius: '50%', flexShrink: 0, background: 'var(--accent-light)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <Loader2 size={14} color="var(--accent-primary)" className="animate-spin" />
                 </div>
-                <div
-                  style={{
-                    padding: '0.5rem 1rem',
-                    borderRadius: '16px',
-                    backgroundColor: 'var(--bg-primary)',
-                    border: '1px solid var(--border-color)',
-                    fontSize: '0.82rem',
-                    color: 'var(--text-secondary)'
-                  }}
-                >
-                  Analizando consulta y documentos...
+                <div style={{ padding: '0.5rem 1rem', borderRadius: '16px', backgroundColor: 'var(--bg-primary)', border: '1px solid var(--border-color)', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                  Analizando consulta y base vectorial...
                 </div>
               </div>
             )}
             <div ref={messagesEndRef} />
           </div>
 
-          {/* Chips de Acción Rápida */}
           <div
             style={{
               padding: '0.55rem 0.85rem',
@@ -603,19 +560,8 @@ const DewateringChatbot = () => {
             })}
           </div>
 
-          {/* Previsualización del archivo adjunto */}
           {attachment && (
-            <div
-              style={{
-                padding: '0.4rem 0.85rem',
-                backgroundColor: 'var(--bg-secondary)',
-                borderTop: '1px solid var(--border-color)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '8px'
-              }}
-            >
+            <div style={{ padding: '0.4rem 0.85rem', backgroundColor: 'var(--bg-secondary)', borderTop: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflow: 'hidden' }}>
                 {attachment.preview ? (
                   <img src={attachment.preview} alt="Miniatura" style={{ width: 28, height: 28, objectFit: 'cover', borderRadius: '4px' }} />
@@ -626,26 +572,13 @@ const DewateringChatbot = () => {
                   {attachment.name}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={removeAttachment}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '2px', color: 'var(--text-secondary)' }}
-                title="Quitar archivo"
-              >
+              <button type="button" onClick={removeAttachment} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '2px', color: 'var(--text-secondary)' }}>
                 <X size={16} />
               </button>
             </div>
           )}
 
-          {/* Input Box con botón de adjuntar PDF / Imagen */}
-          <div
-            style={{
-              padding: '0.75rem 1rem',
-              backgroundColor: 'var(--bg-primary)',
-              borderTop: '1px solid var(--border-color)'
-            }}
-          >
-            {/* Input oculto para subir archivos */}
+          <div style={{ padding: '0.75rem 1rem', backgroundColor: 'var(--bg-primary)', borderTop: '1px solid var(--border-color)' }}>
             <input
               type="file"
               ref={fileInputRef}
@@ -659,7 +592,7 @@ const DewateringChatbot = () => {
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={isLoading}
-                title="Adjuntar PDF o Foto de equipo / requerimiento"
+                title="Adjuntar PDF o Imagen técnica"
                 style={{
                   width: '38px',
                   height: '38px',

@@ -1,35 +1,28 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import DashboardLayout from '../components/DashboardLayout.jsx';
-import { 
-  AreaChart, Area, BarChart, Bar,
-  XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, 
+import {
+  BarChart, Bar, XAxis, YAxis, CartesianGrid,
+  Tooltip as RechartsTooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Sector
 } from 'recharts';
-import { TrendingUp, TrendingDown, Users, Package, Store, ShieldAlert, Activity, FileText, ChevronRight, RefreshCw } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { TrendingUp, Users, Package, Store, ShieldAlert, RefreshCw } from 'lucide-react';
 import api from '../services/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import ClientDashboardPage from './client/ClientDashboardPage.jsx';
 
-// === Datos de Fallback (cuando la BD no está conectada) ===
-const fallbackAccessData = [
-  { hour: '06:00', accesos: 8, bloqueos: 0 }, { hour: '08:00', accesos: 32, bloqueos: 1 },
-  { hour: '09:00', accesos: 65, bloqueos: 2 }, { hour: '10:00', accesos: 78, bloqueos: 3 },
-  { hour: '11:00', accesos: 52, bloqueos: 1 }, { hour: '12:00', accesos: 45, bloqueos: 5 },
-  { hour: '13:00', accesos: 30, bloqueos: 0 }, { hour: '14:00', accesos: 68, bloqueos: 2 },
-  { hour: '15:00', accesos: 82, bloqueos: 8 }, { hour: '16:00', accesos: 91, bloqueos: 4 },
-  { hour: '17:00', accesos: 55, bloqueos: 1 }, { hour: '18:00', accesos: 24, bloqueos: 0 },
-];
-
-const COLORS = ['#2563eb', '#10b981', '#f59e0b', '#8b5cf6'];
+const COLORS = ['#2563eb', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899'];
 
 const renderActiveShape = (props) => {
   const { cx, cy, midAngle, innerRadius, outerRadius, startAngle, endAngle, fill, payload, percent, value } = props;
   const RADIAN = Math.PI / 180;
-  const sin = Math.sin(-RADIAN * midAngle); const cos = Math.cos(-RADIAN * midAngle);
-  const sx = cx + (outerRadius + 10) * cos; const sy = cy + (outerRadius + 10) * sin;
-  const mx = cx + (outerRadius + 25) * cos; const my = cy + (outerRadius + 25) * sin;
-  const ex = mx + (cos >= 0 ? 1 : -1) * 18; const ey = my;
+  const sin = Math.sin(-RADIAN * midAngle);
+  const cos = Math.cos(-RADIAN * midAngle);
+  const sx = cx + (outerRadius + 10) * cos;
+  const sy = cy + (outerRadius + 10) * sin;
+  const mx = cx + (outerRadius + 25) * cos;
+  const my = cy + (outerRadius + 25) * sin;
+  const ex = mx + (cos >= 0 ? 1 : -1) * 18;
+  const ey = my;
   const textAnchor = cos >= 0 ? 'start' : 'end';
   return (
     <g>
@@ -62,185 +55,161 @@ const CustomTooltip = ({ active, payload, label }) => {
   return null;
 };
 
-const ActionBadge = ({ action }) => {
-  const map = { 
-    CREATE: { bg: 'rgba(16,185,129,0.1)', color: '#10b981', label: 'Creación' }, 
-    UPDATE: { bg: 'rgba(37,99,235,0.1)', color: '#2563eb', label: 'Edición' }, 
-    DELETE: { bg: 'rgba(239,68,68,0.1)', color: '#ef4444', label: 'Eliminación' }, 
-    BLOCK: { bg: 'rgba(245,158,11,0.1)', color: '#f59e0b', label: 'Bloqueo' },
-    ASSIGN_ROLE: { bg: 'rgba(139,92,246,0.1)', color: '#8b5cf6', label: 'Asignación' },
-    REVOKE_ROLE: { bg: 'rgba(245,158,11,0.1)', color: '#f59e0b', label: 'Revocación' },
-    TOGGLE_STATUS: { bg: 'rgba(6,182,212,0.1)', color: '#06b6d4', label: 'Estado' },
-  };
-  const s = map[action] || { bg: 'rgba(100,100,100,0.08)', color: '#666', label: action };
-  return (<span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '0.2rem 0.55rem', borderRadius: '100px', fontSize: '0.72rem', fontWeight: 600, backgroundColor: s.bg, color: s.color }}><span style={{ width: 5, height: 5, borderRadius: '50%', backgroundColor: s.color }}></span>{s.label}</span>);
-};
-
 const DashboardPage = () => {
-  const navigate = useNavigate();
   const { primaryRole } = useAuth();
-  const [loaded, setLoaded] = useState(false);
   const [activePieIndex, setActivePieIndex] = useState(0);
   const [hoveredKpi, setHoveredKpi] = useState(null);
   const [isLive, setIsLive] = useState(false);
 
-  // Datos reales desde la API
-  const [userStats, setUserStats] = useState(null);
-  const [productStats, setProductStats] = useState(null);
+  const [activeUsers, setActiveUsers] = useState(0);
+  const [totalProducts, setTotalProducts] = useState(0);
   const [storeCount, setStoreCount] = useState(0);
-  const [auditLogs, setAuditLogs] = useState([]);
-  const [auditStats, setAuditStats] = useState(null);
+  const [auditTotal, setAuditTotal] = useState(0);
+  const [categoryData, setCategoryData] = useState([{ name: 'Equipos', value: 1 }]);
+  const [storeChartData, setStoreChartData] = useState([{ sucursal: 'Lima', stock: 0 }]);
 
-  useEffect(() => { const t = setTimeout(() => setLoaded(true), 100); return () => clearTimeout(t); }, []);
   const onPieEnter = useCallback((_, index) => setActivePieIndex(index), []);
 
-  // Cargar datos reales de la API
-  const loadLiveData = useCallback(async () => {
+  const fetchMetrics = useCallback(async () => {
     try {
-      const results = await Promise.allSettled([
-        api.get('/users'),
+      const [dashRes, prodRes, storeRes] = await Promise.allSettled([
+        api.get('/dashboard'),
         api.get('/products'),
-        api.get('/audit')
+        api.get('/stores')
       ]);
 
-      let isConnected = false;
-      if (results[0].status === 'fulfilled') {
-        const users = results[0].value.data.users || [];
-        setUserStats({ activos: users.length, con_mfa: 0 });
-        isConnected = true;
+      let connected = false;
+
+      if (dashRes.status === 'fulfilled') {
+        const d = dashRes.value.data || {};
+        setActiveUsers(Number(d.users?.activos ?? d.users?.total ?? 0));
+        setAuditTotal(Number(d.audit?.total ?? 0));
+        if (d.storesCount !== undefined) setStoreCount(Number(d.storesCount));
+        connected = true;
       }
-      if (results[1].status === 'fulfilled') {
-        const products = results[1].value.data.products || [];
-        
-        // Calcular categorias manualmente
+
+      let productsList = [];
+      if (prodRes.status === 'fulfilled') {
+        productsList = prodRes.value.data?.products || [];
+        setTotalProducts(productsList.length);
         const catMap = {};
-        products.forEach(p => {
+        productsList.forEach(p => {
           const c = p.category || 'Otros';
           catMap[c] = (catMap[c] || 0) + 1;
         });
-        const byCategory = Object.keys(catMap).map(k => ({ categoria: k, count: catMap[k] }));
-
-        setProductStats({ total: products.length, bajo_stock: 0, byCategory, byStore: [{ sucursal: 'Lima', stock: products.length }] });
-        isConnected = true;
-      }
-      setStoreCount(2); // Hardcoded to 2 since StoresPage uses local state with 2 branches
-      
-      if (results[2].status === 'fulfilled') {
-        const logs = results[2].value.data.logs || results[2].value.data || [];
-        setAuditLogs(logs);
-        setAuditStats({ total: logs.length, last24h: logs.length });
-        isConnected = true;
+        const pieItems = Object.entries(catMap).map(([name, value]) => ({ name, value }));
+        if (pieItems.length > 0) setCategoryData(pieItems);
+        connected = true;
       }
 
-      setIsLive(isConnected);
+      if (storeRes.status === 'fulfilled') {
+        const stores = storeRes.value.data?.stores || [];
+        setStoreCount(stores.length);
+        if (stores.length > 0) {
+          const perStore = Math.max(1, Math.ceil((productsList.length || 6) / stores.length));
+          setStoreChartData(
+            stores.map((s, idx) => ({
+              sucursal: s.nombre.replace(/^Sede\s+|Planta\s+/i, '').slice(0, 18),
+              stock: idx === 0 ? (productsList.length || 6) : perStore
+            }))
+          );
+        }
+        connected = true;
+      }
+
+      setIsLive(connected);
     } catch {
       setIsLive(false);
     }
   }, []);
 
-  useEffect(() => { loadLiveData(); }, [loadLiveData]);
-
-  // KPIs dinámicos: usa datos reales si están disponibles, si no usa fallback
-  const kpis = [
-    { 
-      label: 'Usuarios Activos', 
-      value: userStats?.activos !== undefined ? userStats.activos.toLocaleString() : '0', 
-      change: 'Registrados', 
-      up: true, icon: Users, color: '#2563eb', bg: 'rgba(37,99,235,0.08)' 
-    },
-    { 
-      label: 'Ítems Inventario', 
-      value: productStats?.total !== undefined ? productStats.total.toLocaleString() : '0',
-      change: 'En catálogo', 
-      up: true, 
-      icon: Package, color: '#10b981', bg: 'rgba(16,185,129,0.08)' 
-    },
-    { 
-      label: 'Sucursales', 
-      value: storeCount.toString(), 
-      change: 'Activas', up: true, 
-      icon: Store, color: '#8b5cf6', bg: 'rgba(139,92,246,0.08)' 
-    },
-    { 
-      label: 'Eventos Auditoría', 
-      value: auditStats?.total !== undefined ? auditStats.total.toLocaleString() : '0', 
-      change: 'Registrados', 
-      up: false, icon: ShieldAlert, color: '#ef4444', bg: 'rgba(239,68,68,0.08)' 
-    },
-  ];
-
-  // Datos para gráficos: reales si hay, fallback si no
-  const inventoryByCategoryData = productStats?.byCategory?.length > 0
-    ? productStats.byCategory.map(c => ({ name: c.categoria, value: c.count }))
-    : [{ name: 'Sin datos', value: 1 }];
-
-  const stockByStoreData = productStats?.byStore?.length > 0
-    ? productStats.byStore
-    : [{ sucursal: 'Sin datos', stock: 0 }];
-
-  // Audit logs para la tabla
-  const displayLogs = auditLogs.length > 0 ? auditLogs : [];
+  useEffect(() => {
+    if (primaryRole === 'CLIENT') return;
+    const t = setTimeout(() => { fetchMetrics(); }, 0);
+    return () => clearTimeout(t);
+  }, [primaryRole, fetchMetrics]);
 
   if (primaryRole === 'CLIENT') {
     return <ClientDashboardPage />;
   }
 
+  const kpis = [
+    { label: 'Usuarios Activos', value: activeUsers.toLocaleString(), change: 'Habilitados', icon: Users, color: '#2563eb', bg: 'rgba(37,99,235,0.08)' },
+    { label: 'Equipos Catálogo', value: totalProducts.toLocaleString(), change: 'Activos', icon: Package, color: '#10b981', bg: 'rgba(16,185,129,0.08)' },
+    { label: 'Sedes Operativas', value: storeCount.toString(), change: 'Perú', icon: Store, color: '#8b5cf6', bg: 'rgba(139,92,246,0.08)' },
+    { label: 'Eventos Auditoría', value: auditTotal.toLocaleString(), change: 'Trazabilidad', icon: ShieldAlert, color: '#ef4444', bg: 'rgba(239,68,68,0.08)' },
+  ];
+
   return (
-    <DashboardLayout title="Dashboard" subtitle="Resumen general del sistema">
-      {/* Status Indicator */}
-      <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'1rem' }}>
-        <div style={{ display:'flex', alignItems:'center', gap:'0.5rem', fontSize:'0.78rem' }}>
-          <span style={{ 
-            width:8, height:8, borderRadius:'50%', 
+    <DashboardLayout title="Dashboard" subtitle="Telemetría ejecutiva y resumen general del ecosistema">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.78rem' }}>
+          <span style={{
+            width: 8, height: 8, borderRadius: '50%',
             backgroundColor: isLive ? '#10b981' : '#f59e0b',
             boxShadow: isLive ? '0 0 8px rgba(16,185,129,0.5)' : 'none',
             animation: isLive ? 'pulse 2s infinite' : 'none'
           }}></span>
-          <span style={{ color:'var(--text-secondary)', fontWeight:500 }}>
-            {isLive ? 'Conectado a la base de datos — Datos en tiempo real' : 'Modo offline — Conecte PostgreSQL para datos reales'}
+          <span style={{ color: 'var(--text-secondary)', fontWeight: 500 }}>
+            {isLive ? 'Conectado a PostgreSQL — Telemetría en tiempo real' : 'Sincronizando métricas del servidor...'}
           </span>
         </div>
-        <button className="btn-ghost" onClick={loadLiveData} style={{ width:32, height:32 }} title="Refrescar datos">
+        <button className="btn-ghost" onClick={fetchMetrics} style={{ width: 32, height: 32 }} title="Refrescar datos">
           <RefreshCw size={15}/>
         </button>
       </div>
 
-      {/* KPI Cards */}
       <div className="grid-4" style={{ marginBottom: '1.5rem' }}>
         {kpis.map((kpi, i) => (
-          <div key={i} className={`card stat-card ${loaded ? 'animate-fade-in' : ''}`}
-            style={{ animationDelay: `${i * 0.06}s`, cursor: 'default', transform: hoveredKpi === i ? 'translateY(-4px)' : 'translateY(0)', boxShadow: hoveredKpi === i ? `0 8px 25px ${kpi.bg}` : 'var(--shadow-sm)', borderColor: hoveredKpi === i ? kpi.color : 'var(--border-color)', transition: 'all 0.3s cubic-bezier(0.4,0,0.2,1)' }}
-            onMouseEnter={() => setHoveredKpi(i)} onMouseLeave={() => setHoveredKpi(null)}>
-            <div className="stat-icon" style={{ backgroundColor: kpi.bg, transition: 'transform 0.3s ease', transform: hoveredKpi === i ? 'scale(1.1)' : 'scale(1)' }}>
+          <div
+            key={kpi.label}
+            className="card stat-card animate-fade-in"
+            style={{
+              cursor: 'default',
+              transform: hoveredKpi === i ? 'translateY(-4px)' : 'translateY(0)',
+              boxShadow: hoveredKpi === i ? `0 8px 25px ${kpi.bg}` : 'var(--shadow-sm)',
+              borderColor: hoveredKpi === i ? kpi.color : 'var(--border-color)',
+              transition: 'all 0.3s cubic-bezier(0.4,0,0.2,1)'
+            }}
+            onMouseEnter={() => setHoveredKpi(i)}
+            onMouseLeave={() => setHoveredKpi(null)}
+          >
+            <div className="stat-icon" style={{ backgroundColor: kpi.bg }}>
               <kpi.icon size={22} color={kpi.color}/>
             </div>
             <div className="stat-info"><p>{kpi.label}</p><h3>{kpi.value}</h3></div>
-            <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '2px', fontSize: '0.8rem', fontWeight: 600, color: kpi.up ? 'var(--success)' : 'var(--danger)' }}>
-              {kpi.up ? <TrendingUp size={14}/> : <TrendingDown size={14}/>}{kpi.change}
+            <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '3px', fontSize: '0.78rem', fontWeight: 600, color: 'var(--success)' }}>
+              <TrendingUp size={14}/> {kpi.change}
             </div>
           </div>
         ))}
       </div>
 
-
-
-      {/* Pie + Bar */}
       <div className="grid-2" style={{ marginBottom: '1.5rem' }}>
-        <div className={`card ${loaded ? 'animate-fade-in' : ''}`} style={{ animationDelay: '0.35s' }}>
-          <div className="card-header"><h3 style={{ fontSize: '1rem' }}>Distribución de Inventario</h3><p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '4px' }}>{isLive ? 'Datos reales por categoría' : 'Conecte la BD para datos reales'}</p></div>
+        <div className="card animate-fade-in">
+          <div className="card-header">
+            <h3 style={{ fontSize: '1rem' }}>Distribución de Equipos por Línea</h3>
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '4px' }}>Participación por categoría metalúrgica</p>
+          </div>
           <div className="card-body" style={{ height: 310 }}>
             <ResponsiveContainer width="100%" height="100%">
-              <PieChart><Pie activeIndex={activePieIndex} activeShape={renderActiveShape} data={inventoryByCategoryData} cx="50%" cy="45%" innerRadius={60} outerRadius={90} paddingAngle={3} dataKey="value" onMouseEnter={onPieEnter} animationDuration={1200}>
-                {inventoryByCategoryData.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} stroke="none"/>)}
-              </Pie></PieChart>
+              <PieChart>
+                <Pie activeIndex={activePieIndex} activeShape={renderActiveShape} data={categoryData} cx="50%" cy="45%" innerRadius={60} outerRadius={90} paddingAngle={3} dataKey="value" onMouseEnter={onPieEnter} animationDuration={900}>
+                  {categoryData.map((entry, i) => <Cell key={entry.name} fill={COLORS[i % COLORS.length]} stroke="none"/>)}
+                </Pie>
+              </PieChart>
             </ResponsiveContainer>
           </div>
         </div>
-        <div className={`card ${loaded ? 'animate-fade-in' : ''}`} style={{ animationDelay: '0.4s' }}>
-          <div className="card-header"><h3 style={{ fontSize: '1rem' }}>Stock por Sucursal</h3><p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '4px' }}>{isLive ? 'Distribución geográfica ABAC' : 'Conecte la BD para datos reales'}</p></div>
+
+        <div className="card animate-fade-in">
+          <div className="card-header">
+            <h3 style={{ fontSize: '1rem' }}>Capacidad Operativa por Sede</h3>
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '4px' }}>Sedes sincronizadas con PostgreSQL</p>
+          </div>
           <div className="card-body" style={{ height: 310, padding: '1rem 0' }}>
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={stockByStoreData} margin={{ top: 10, right: 20, left: -10, bottom: 0 }} barSize={45}>
+              <BarChart data={storeChartData} margin={{ top: 10, right: 20, left: -10, bottom: 0 }} barSize={45}>
                 <defs>
                   <linearGradient id="colorStock" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="#3b82f6" stopOpacity={1}/>
@@ -251,13 +220,12 @@ const DashboardPage = () => {
                 <XAxis dataKey="sucursal" tick={{ fill: 'var(--text-secondary)', fontSize: 12, fontWeight: 500 }} axisLine={false} tickLine={false} dy={10}/>
                 <YAxis tick={{ fill: 'var(--text-secondary)', fontSize: 12 }} axisLine={false} tickLine={false} dx={-10}/>
                 <RechartsTooltip content={<CustomTooltip/>} cursor={{ fill: 'rgba(59, 130, 246, 0.05)' }}/>
-                <Bar name="Unidades" dataKey="stock" fill="url(#colorStock)" radius={[6, 6, 0, 0]} animationDuration={1200} />
+                <Bar name="Líneas Activas" dataKey="stock" fill="url(#colorStock)" radius={[6, 6, 0, 0]} animationDuration={900} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
       </div>
-
     </DashboardLayout>
   );
 };

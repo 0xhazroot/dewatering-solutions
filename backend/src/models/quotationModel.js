@@ -4,18 +4,27 @@ class QuotationModel {
   async create(data) {
     const {
       lead_id, quotation_number, title, description,
-      items, subtotal, tax, total, currency, valid_until, created_by
+      items, subtotal, tax, total, currency, status, valid_until, created_by
     } = data;
 
     const sql = `
-      INSERT INTO quotations (lead_id, quotation_number, title, description, items, subtotal, tax, total, currency, valid_until, created_by)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+      INSERT INTO quotations (lead_id, quotation_number, title, description, items, subtotal, tax, total, currency, status, valid_until, created_by)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
       RETURNING *;
     `;
     const result = await query(sql, [
-      lead_id || null, quotation_number, title, description || null,
-      JSON.stringify(items), subtotal, tax, total,
-      currency || 'PEN', valid_until || null, created_by
+      lead_id || null,
+      quotation_number,
+      title,
+      description || null,
+      JSON.stringify(items || []),
+      subtotal,
+      tax,
+      total,
+      currency || 'USD',
+      status || 'SENT',
+      valid_until || null,
+      created_by || null
     ]);
     return result.rows[0];
   }
@@ -25,7 +34,9 @@ class QuotationModel {
       SELECT q.*, 
         creator.full_name as created_by_name,
         approver.full_name as approved_by_name,
-        l.contact_name as lead_name, l.company_name as lead_company
+        l.contact_name as lead_name,
+        l.contact_email as lead_email,
+        l.company_name as lead_company
       FROM quotations q
       LEFT JOIN users creator ON q.created_by = creator.id
       LEFT JOIN users approver ON q.approved_by = approver.id
@@ -38,7 +49,11 @@ class QuotationModel {
 
   async findAll(filters = {}) {
     let sql = `
-      SELECT q.*, creator.full_name as created_by_name, l.contact_name as lead_name, l.company_name as lead_company
+      SELECT q.*,
+        creator.full_name as created_by_name,
+        l.contact_name as lead_name,
+        l.contact_email as lead_email,
+        l.company_name as lead_company
       FROM quotations q
       LEFT JOIN users creator ON q.created_by = creator.id
       LEFT JOIN leads l ON q.lead_id = l.id
@@ -59,8 +74,22 @@ class QuotationModel {
       sql += ` AND q.created_by = $${idx++}`;
       params.push(filters.created_by);
     }
+    if (filters.client_email || filters.client_company) {
+      const subConds = [];
+      if (filters.client_email) {
+        subConds.push(`LOWER(l.contact_email) = $${idx++}`);
+        params.push(filters.client_email.toLowerCase());
+      }
+      if (filters.client_company) {
+        subConds.push(`l.company_name ILIKE $${idx++}`);
+        params.push(`%${filters.client_company}%`);
+      }
+      if (subConds.length > 0) {
+        sql += ` AND (${subConds.join(' OR ')})`;
+      }
+    }
     if (filters.search) {
-      sql += ` AND (q.title ILIKE $${idx} OR q.quotation_number ILIKE $${idx} OR l.contact_name ILIKE $${idx})`;
+      sql += ` AND (q.title ILIKE $${idx} OR q.quotation_number ILIKE $${idx} OR l.contact_name ILIKE $${idx} OR l.company_name ILIKE $${idx})`;
       params.push(`%${filters.search}%`);
       idx++;
     }
@@ -111,9 +140,20 @@ class QuotationModel {
 
   async getNextNumber() {
     const year = new Date().getFullYear();
-    const sql = `SELECT COUNT(*)::int as count FROM quotations WHERE quotation_number LIKE $1;`;
-    const result = await query(sql, [`COT-${year}-%`]);
-    const next = (result.rows[0].count + 1).toString().padStart(4, '0');
+    const sql = `
+      SELECT COALESCE(MAX(CAST(SUBSTRING(quotation_number FROM 'COT-[0-9]{4}-([0-9]+)') AS INT)), 0) as max_seq
+      FROM quotations
+      WHERE quotation_number LIKE $1;
+    `;
+    try {
+      const result = await query(sql, [`COT-${year}-%`]);
+      const maxSeq = Number(result.rows?.[0]?.max_seq || 0);
+      if (maxSeq > 0) {
+        return `COT-${year}-${String(maxSeq + 1).padStart(4, '0')}`;
+      }
+    } catch (_) {}
+    const fallbackRes = await query(`SELECT COUNT(*)::int as count FROM quotations WHERE quotation_number LIKE $1;`, [`COT-${year}-%`]);
+    const next = ((fallbackRes.rows?.[0]?.count || 0) + 1).toString().padStart(4, '0');
     return `COT-${year}-${next}`;
   }
 

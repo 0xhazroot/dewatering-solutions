@@ -1,19 +1,15 @@
 FROM node:22-alpine
 
-# Set working directory
 WORKDIR /app
 
-# Copy package files
+ENV NODE_ENV=production
+
 COPY package*.json ./
+RUN npm ci --omit=dev
 
-# Install dependencies
-RUN npm ci
-
-# Copy the rest of the application
 COPY . .
+RUN mkdir -p /app/uploads
 
-# Expose port
 EXPOSE 3000
 
-# Start the application
 CMD ["npm", "start"]

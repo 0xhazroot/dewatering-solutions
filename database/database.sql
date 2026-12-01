@@ -2,42 +2,48 @@
 -- MODELO DE DATOS — DEWATERING SOLUTIONS
 -- ========================================
 
--- 1. Usuarios del sistema (Admin, Comercial, Ingeniero, Cliente)
-CREATE TABLE users (
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+CREATE EXTENSION IF NOT EXISTS vector;
+
+-- 1. Usuarios del sistema (SUPER_ADMIN | OPERATOR | CLIENT)
+CREATE TABLE IF NOT EXISTS users (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     email VARCHAR(255) UNIQUE NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
     full_name VARCHAR(200) NOT NULL,
     phone VARCHAR(20),
-    company VARCHAR(200),          -- Para clientes: nombre de su empresa
-    position VARCHAR(100),         -- Cargo del contacto
-    role VARCHAR(20) NOT NULL DEFAULT 'CLIENT',  
-    -- SUPER_ADMIN | OPERATOR | CLIENT
+    company VARCHAR(200),
+    position VARCHAR(100),
+    role VARCHAR(20) NOT NULL DEFAULT 'CLIENT'
+        CHECK (role IN ('SUPER_ADMIN', 'OPERATOR', 'CLIENT')),
     is_active BOOLEAN DEFAULT TRUE,
+    mfa_enabled BOOLEAN DEFAULT FALSE,
+    mfa_secret VARCHAR(255),
+    backup_email VARCHAR(255),
     avatar_url TEXT,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
 -- 2. Categorías de servicios
-CREATE TABLE service_categories (
+CREATE TABLE IF NOT EXISTS service_categories (
     id SERIAL PRIMARY KEY,
-    name VARCHAR(100) NOT NULL,       -- "Filtración", "Espesamiento", etc.
-    slug VARCHAR(100) UNIQUE NOT NULL, -- "filtracion", "espesamiento"
+    name VARCHAR(100) NOT NULL,
+    slug VARCHAR(100) UNIQUE NOT NULL,
     description TEXT,
-    icon VARCHAR(50),                  -- Nombre del ícono Lucide
+    icon VARCHAR(50),
     sort_order INT DEFAULT 0,
     is_active BOOLEAN DEFAULT TRUE
 );
 
 -- 3. Servicios ofrecidos
-CREATE TABLE services (
+CREATE TABLE IF NOT EXISTS services (
     id SERIAL PRIMARY KEY,
-    category_id INT REFERENCES service_categories(id),
+    category_id INT REFERENCES service_categories(id) ON DELETE SET NULL,
     name VARCHAR(200) NOT NULL,
     slug VARCHAR(200) UNIQUE NOT NULL,
-    short_description TEXT,           -- Para cards del catálogo
-    full_description TEXT,            -- Para la página detalle
+    short_description TEXT,
+    full_description TEXT,
     image_url TEXT,
     is_featured BOOLEAN DEFAULT FALSE,
     is_active BOOLEAN DEFAULT TRUE,
@@ -46,126 +52,113 @@ CREATE TABLE services (
 );
 
 -- 4. Productos / Equipos
-CREATE TABLE products (
+CREATE TABLE IF NOT EXISTS products (
     id SERIAL PRIMARY KEY,
     name VARCHAR(200) NOT NULL,
     slug VARCHAR(200) UNIQUE NOT NULL,
-    category VARCHAR(100),            -- "Filtros Prensa", "Bombas", etc.
+    category VARCHAR(100),
     short_description TEXT,
     full_description TEXT,
-    specifications JSONB,             -- Ficha técnica estructurada
-    origin VARCHAR(50),               -- "Italia", "Sudáfrica"
-    image_urls TEXT[],                -- Array de URLs de imágenes
-    datasheet_url TEXT,               -- URL del PDF descargable
+    specifications JSONB,
+    origin VARCHAR(50),
+    image_urls TEXT[],
+    datasheet_url TEXT,
     is_active BOOLEAN DEFAULT TRUE,
     sort_order INT DEFAULT 0,
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
 -- 5. Leads / Solicitudes de contacto
-CREATE TABLE leads (
+CREATE TABLE IF NOT EXISTS leads (
     id SERIAL PRIMARY KEY,
-    -- Datos del prospecto
     contact_name VARCHAR(200) NOT NULL,
     contact_email VARCHAR(255) NOT NULL,
     contact_phone VARCHAR(20),
     company_name VARCHAR(200),
-    company_sector VARCHAR(100),       -- "Minería", "Industrial", etc.
-    -- Contexto de la solicitud
-    source VARCHAR(50) DEFAULT 'WEB', -- WEB | WHATSAPP | REFERRAL | EVENT
-    service_interest TEXT,             -- Qué servicio le interesa
+    company_sector VARCHAR(100),
+    source VARCHAR(50) DEFAULT 'WEB',
+    service_interest TEXT,
     message TEXT,
-    -- Pipeline CRM
-    status VARCHAR(30) DEFAULT 'NEW', 
-    -- NEW | CONTACTED | EVALUATING | PROPOSAL | NEGOTIATION | WON | LOST
-    assigned_to UUID REFERENCES users(id),  -- Comercial asignado
-    priority VARCHAR(10) DEFAULT 'MEDIUM',  -- LOW | MEDIUM | HIGH | URGENT
-    -- Seguimiento
+    status VARCHAR(30) DEFAULT 'NEW',
+    assigned_to UUID REFERENCES users(id) ON DELETE SET NULL,
+    priority VARCHAR(10) DEFAULT 'MEDIUM',
     next_follow_up DATE,
-    lost_reason TEXT,                  -- Si se perdió, por qué
+    lost_reason TEXT,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
 -- 6. Cotizaciones
-CREATE TABLE quotations (
+CREATE TABLE IF NOT EXISTS quotations (
     id SERIAL PRIMARY KEY,
-    lead_id INT REFERENCES leads(id),
-    quotation_number VARCHAR(20) UNIQUE NOT NULL, -- "COT-2026-0042"
+    lead_id INT REFERENCES leads(id) ON DELETE SET NULL,
+    quotation_number VARCHAR(20) UNIQUE NOT NULL,
     version INT DEFAULT 1,
-    -- Contenido
     title VARCHAR(300) NOT NULL,
     description TEXT,
-    items JSONB NOT NULL,              -- Array de ítems con precio
+    items JSONB NOT NULL,
     subtotal DECIMAL(12,2),
     tax DECIMAL(12,2),
     total DECIMAL(12,2),
-    currency VARCHAR(3) DEFAULT 'PEN', -- PEN | USD
+    currency VARCHAR(3) DEFAULT 'PEN',
     valid_until DATE,
-    -- Estado
-    status VARCHAR(20) DEFAULT 'DRAFT',
-    -- DRAFT | SENT | VIEWED | APPROVED | REJECTED | EXPIRED
-    -- Archivos
+    status VARCHAR(20) DEFAULT 'SENT',
     pdf_url TEXT,
-    -- Metadata
-    created_by UUID REFERENCES users(id),
-    approved_by UUID REFERENCES users(id),
+    created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    approved_by UUID REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
 -- 7. Proyectos (post-venta)
-CREATE TABLE projects (
+CREATE TABLE IF NOT EXISTS projects (
     id SERIAL PRIMARY KEY,
-    quotation_id INT REFERENCES quotations(id),
-    client_id UUID REFERENCES users(id),
-    project_number VARCHAR(20) UNIQUE NOT NULL, -- "PRJ-2026-0015"
+    quotation_id INT REFERENCES quotations(id) ON DELETE SET NULL,
+    client_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    project_number VARCHAR(20) UNIQUE NOT NULL,
     title VARCHAR(300) NOT NULL,
     description TEXT,
     status VARCHAR(20) DEFAULT 'PLANNING',
-    -- PLANNING | IN_PROGRESS | ON_HOLD | COMPLETED | CANCELLED
     start_date DATE,
     end_date DATE,
-    assigned_engineer UUID REFERENCES users(id),
+    assigned_engineer UUID REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- 8. Documentos (fichas técnicas, informes, certificados)
-CREATE TABLE documents (
+-- 8. Documentos (fichas técnicas, informes, certificados, dossieres)
+CREATE TABLE IF NOT EXISTS documents (
     id SERIAL PRIMARY KEY,
     title VARCHAR(300) NOT NULL,
     description TEXT,
-    category VARCHAR(50),             -- DATASHEET | REPORT | CERTIFICATE | MANUAL | OTHER
+    category VARCHAR(50),
     file_url TEXT NOT NULL,
-    file_size INT,                     -- bytes
-    file_type VARCHAR(20),             -- pdf, docx, etc.
-    -- Acceso
-    is_public BOOLEAN DEFAULT FALSE,   -- ¿Visible sin login?
-    project_id INT REFERENCES projects(id), -- Si pertenece a un proyecto
-    product_id INT REFERENCES products(id), -- Si es ficha de un producto
-    -- Metadata
-    uploaded_by UUID REFERENCES users(id),
+    file_size INT,
+    file_type VARCHAR(20),
+    is_public BOOLEAN DEFAULT FALSE,
+    project_id INT REFERENCES projects(id) ON DELETE SET NULL,
+    product_id INT REFERENCES products(id) ON DELETE SET NULL,
+    uploaded_by UUID REFERENCES users(id) ON DELETE SET NULL,
     download_count INT DEFAULT 0,
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- 9. Mensajes del Chatbot (para entrenar y mejorar)
-CREATE TABLE chatbot_conversations (
+-- 9. Mensajes del Chatbot (telemetría RAG y RLHF)
+CREATE TABLE IF NOT EXISTS chatbot_conversations (
     id SERIAL PRIMARY KEY,
     session_id VARCHAR(100) NOT NULL,
-    user_id UUID REFERENCES users(id), -- NULL si es visitante anónimo
+    user_id UUID REFERENCES users(id) ON DELETE SET NULL,
     user_message TEXT NOT NULL,
     bot_response TEXT NOT NULL,
-    sources JSONB,                     -- Documentos usados como contexto RAG
-    feedback VARCHAR(10),              -- HELPFUL | NOT_HELPFUL
+    sources JSONB,
+    feedback VARCHAR(15),
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- 10. Audit Log
-CREATE TABLE audit_logs (
+-- 10. Audit Log Inmutable
+CREATE TABLE IF NOT EXISTS audit_logs (
     id SERIAL PRIMARY KEY,
-    user_id UUID REFERENCES users(id),
+    user_id UUID REFERENCES users(id) ON DELETE SET NULL,
     action VARCHAR(50) NOT NULL,
     entity VARCHAR(50) NOT NULL,
     entity_id VARCHAR(50),
@@ -175,40 +168,120 @@ CREATE TABLE audit_logs (
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- 11. Embeddings para RAG (pgvector)
-CREATE EXTENSION IF NOT EXISTS vector;
-CREATE TABLE document_embeddings (
+-- 11. Embeddings para RAG (pgvector 768 dimensiones)
+CREATE TABLE IF NOT EXISTS document_embeddings (
     id SERIAL PRIMARY KEY,
     document_id INT REFERENCES documents(id) ON DELETE CASCADE,
-    chunk_index INT NOT NULL,          -- Orden del chunk en el documento
-    chunk_text TEXT NOT NULL,           -- Texto original del chunk
-    embedding vector(768),             -- Gemini gemini-embedding-2
-    metadata JSONB,                    -- Título del doc, página, etc.
+    chunk_index INT NOT NULL,
+    chunk_text TEXT NOT NULL,
+    embedding vector(768),
+    metadata JSONB,
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- Índice para búsqueda de similitud
-CREATE INDEX idx_embeddings_vector ON document_embeddings 
-    USING ivfflat (embedding vector_cosine_ops) WITH (lists = 100);
+CREATE INDEX IF NOT EXISTS idx_embeddings_hnsw
+    ON document_embeddings USING hnsw (embedding vector_cosine_ops);
 
--- 12. Sucursales (para ABAC Geográfico)
-CREATE TABLE stores (
+-- 12. Sucursales operativas
+CREATE TABLE IF NOT EXISTS stores (
     id SERIAL PRIMARY KEY,
     nombre VARCHAR(255) UNIQUE NOT NULL,
     ubicacion VARCHAR(255) NOT NULL,
+    telefono VARCHAR(50),
+    horario VARCHAR(120),
     image_url TEXT,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
 -- 13. Trabajos de Entrenamiento de IA en Segundo Plano
-CREATE TABLE ai_training_jobs (
+CREATE TABLE IF NOT EXISTS ai_training_jobs (
     id SERIAL PRIMARY KEY,
     file_name VARCHAR(255) NOT NULL,
     file_url TEXT NOT NULL,
-    status VARCHAR(30) NOT NULL DEFAULT 'PENDING', -- PENDING, EXTRACTING, EMBEDDING, COMPLETED, FAILED
+    status VARCHAR(30) NOT NULL DEFAULT 'PENDING',
     progress INT DEFAULT 0,
     error_message TEXT,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     completed_at TIMESTAMPTZ
 );
+
+-- Índices relacionales de rendimiento
+CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status);
+CREATE INDEX IF NOT EXISTS idx_quotations_lead_id ON quotations(lead_id);
+CREATE INDEX IF NOT EXISTS idx_quotations_status ON quotations(status);
+CREATE INDEX IF NOT EXISTS idx_projects_client_id ON projects(client_id);
+CREATE INDEX IF NOT EXISTS idx_documents_category_public ON documents(category, is_public);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_entity ON audit_logs(entity);
+CREATE INDEX IF NOT EXISTS idx_doc_embeddings_doc_id ON document_embeddings(document_id);
+
+-- =====================================================================
+-- MIGRACIÓN IDEMPOTENTE PARA BASES DE DATOS EXISTENTES (PRODUCCIÓN/CLOUD)
+-- =====================================================================
+ALTER TABLE users
+    ADD COLUMN IF NOT EXISTS mfa_enabled BOOLEAN DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS mfa_secret VARCHAR(255),
+    ADD COLUMN IF NOT EXISTS backup_email VARCHAR(255);
+
+ALTER TABLE stores
+    ADD COLUMN IF NOT EXISTS telefono VARCHAR(50),
+    ADD COLUMN IF NOT EXISTS horario VARCHAR(120);
+
+UPDATE users SET role = 'SUPER_ADMIN' WHERE role = 'ADMIN';
+UPDATE users SET role = 'OPERATOR' WHERE role IN ('COMMERCIAL', 'ENGINEER', 'AUDITOR');
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'users_role_check'
+    ) THEN
+        ALTER TABLE users
+            ADD CONSTRAINT users_role_check CHECK (role IN ('SUPER_ADMIN', 'OPERATOR', 'CLIENT'));
+    END IF;
+END $$;
+
+-- Reemplazar llaves foráneas restrictivas heredadas por ON DELETE SET NULL
+ALTER TABLE services DROP CONSTRAINT IF EXISTS services_category_id_fkey;
+ALTER TABLE services ADD CONSTRAINT services_category_id_fkey FOREIGN KEY (category_id) REFERENCES service_categories(id) ON DELETE SET NULL;
+
+ALTER TABLE leads DROP CONSTRAINT IF EXISTS leads_assigned_to_fkey;
+ALTER TABLE leads ADD CONSTRAINT leads_assigned_to_fkey FOREIGN KEY (assigned_to) REFERENCES users(id) ON DELETE SET NULL;
+
+ALTER TABLE quotations DROP CONSTRAINT IF EXISTS quotations_lead_id_fkey;
+ALTER TABLE quotations ADD CONSTRAINT quotations_lead_id_fkey FOREIGN KEY (lead_id) REFERENCES leads(id) ON DELETE SET NULL;
+
+ALTER TABLE quotations DROP CONSTRAINT IF EXISTS quotations_created_by_fkey;
+ALTER TABLE quotations ADD CONSTRAINT quotations_created_by_fkey FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL;
+
+ALTER TABLE quotations DROP CONSTRAINT IF EXISTS quotations_approved_by_fkey;
+ALTER TABLE quotations ADD CONSTRAINT quotations_approved_by_fkey FOREIGN KEY (approved_by) REFERENCES users(id) ON DELETE SET NULL;
+
+ALTER TABLE projects DROP CONSTRAINT IF EXISTS projects_quotation_id_fkey;
+ALTER TABLE projects ADD CONSTRAINT projects_quotation_id_fkey FOREIGN KEY (quotation_id) REFERENCES quotations(id) ON DELETE SET NULL;
+
+ALTER TABLE projects DROP CONSTRAINT IF EXISTS projects_client_id_fkey;
+ALTER TABLE projects ADD CONSTRAINT projects_client_id_fkey FOREIGN KEY (client_id) REFERENCES users(id) ON DELETE SET NULL;
+
+ALTER TABLE projects DROP CONSTRAINT IF EXISTS projects_assigned_engineer_fkey;
+ALTER TABLE projects ADD CONSTRAINT projects_assigned_engineer_fkey FOREIGN KEY (assigned_engineer) REFERENCES users(id) ON DELETE SET NULL;
+
+ALTER TABLE documents DROP CONSTRAINT IF EXISTS documents_project_id_fkey;
+ALTER TABLE documents ADD CONSTRAINT documents_project_id_fkey FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE SET NULL;
+
+ALTER TABLE documents DROP CONSTRAINT IF EXISTS documents_product_id_fkey;
+ALTER TABLE documents ADD CONSTRAINT documents_product_id_fkey FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE SET NULL;
+
+ALTER TABLE documents DROP CONSTRAINT IF EXISTS documents_uploaded_by_fkey;
+ALTER TABLE documents ADD CONSTRAINT documents_uploaded_by_fkey FOREIGN KEY (uploaded_by) REFERENCES users(id) ON DELETE SET NULL;
+
+ALTER TABLE chatbot_conversations DROP CONSTRAINT IF EXISTS chatbot_conversations_user_id_fkey;
+ALTER TABLE chatbot_conversations ADD CONSTRAINT chatbot_conversations_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL;
+
+ALTER TABLE audit_logs DROP CONSTRAINT IF EXISTS audit_logs_user_id_fkey;
+ALTER TABLE audit_logs ADD CONSTRAINT audit_logs_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL;
+
+-- Eliminar índice ivfflat obsoleto si existiera (reemplazado por idx_embeddings_hnsw)
+DROP INDEX IF EXISTS idx_embeddings_vector;
+DROP INDEX IF EXISTS idx_document_embeddings_embedding;
+

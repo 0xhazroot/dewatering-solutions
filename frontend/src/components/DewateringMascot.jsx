@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 
 const DewateringMascot = ({ isPasswordFocused, hasError, mouseX, mouseY }) => {
   const [eyeOffset, setEyeOffset] = useState({ x: 0, y: 0 });

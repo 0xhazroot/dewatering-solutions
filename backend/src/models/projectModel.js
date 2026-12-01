@@ -2,20 +2,45 @@ import { query } from '../config/db.js';
 
 class ProjectModel {
   async create(data) {
-    const { quotation_id, client_id, project_number, title, description, start_date, end_date, assigned_engineer } = data;
-    const sql = `INSERT INTO projects (quotation_id, client_id, project_number, title, description, start_date, end_date, assigned_engineer) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *;`;
-    const result = await query(sql, [quotation_id||null, client_id||null, project_number, title, description||null, start_date||null, end_date||null, assigned_engineer||null]);
+    const { quotation_id, client_id, project_number, title, description, status, start_date, end_date, assigned_engineer } = data;
+    const sql = `
+      INSERT INTO projects (quotation_id, client_id, project_number, title, description, status, start_date, end_date, assigned_engineer)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *;
+    `;
+    const result = await query(sql, [
+      quotation_id || null,
+      client_id || null,
+      project_number,
+      title,
+      description || null,
+      status || 'IN_PROGRESS',
+      start_date || null,
+      end_date || null,
+      assigned_engineer || null
+    ]);
     return result.rows[0];
   }
 
   async findById(id) {
-    const sql = `SELECT p.*, c.full_name as client_name, c.company as client_company, e.full_name as engineer_name FROM projects p LEFT JOIN users c ON p.client_id = c.id LEFT JOIN users e ON p.assigned_engineer = e.id WHERE p.id = $1;`;
+    const sql = `
+      SELECT p.*, c.full_name as client_name, c.email as client_email, c.company as client_company, e.full_name as engineer_name
+      FROM projects p
+      LEFT JOIN users c ON p.client_id = c.id
+      LEFT JOIN users e ON p.assigned_engineer = e.id
+      WHERE p.id = $1;
+    `;
     const result = await query(sql, [id]);
     return result.rows[0];
   }
 
   async findAll(filters = {}) {
-    let sql = `SELECT p.*, c.full_name as client_name, c.company as client_company, e.full_name as engineer_name FROM projects p LEFT JOIN users c ON p.client_id = c.id LEFT JOIN users e ON p.assigned_engineer = e.id WHERE 1=1`;
+    let sql = `
+      SELECT p.*, c.full_name as client_name, c.email as client_email, c.company as client_company, e.full_name as engineer_name
+      FROM projects p
+      LEFT JOIN users c ON p.client_id = c.id
+      LEFT JOIN users e ON p.assigned_engineer = e.id
+      WHERE 1=1
+    `;
     const params = [];
     let idx = 1;
     if (filters.status) { sql += ` AND p.status = $${idx++}`; params.push(filters.status); }
@@ -29,9 +54,10 @@ class ProjectModel {
   }
 
   async update(id, data) {
-    const fields = [], values = [];
+    const fields = [];
+    const values = [];
     let idx = 1;
-    for (const f of ['title','description','status','start_date','end_date','assigned_engineer','client_id']) {
+    for (const f of ['title', 'description', 'status', 'start_date', 'end_date', 'assigned_engineer', 'client_id']) {
       if (data[f] !== undefined) { fields.push(`${f} = $${idx++}`); values.push(data[f]); }
     }
     if (!fields.length) return this.findById(id);
@@ -48,8 +74,19 @@ class ProjectModel {
 
   async getNextNumber() {
     const year = new Date().getFullYear();
-    const result = await query(`SELECT COUNT(*)::int as count FROM projects WHERE project_number LIKE $1;`, [`PRJ-${year}-%`]);
-    const next = (result.rows[0].count + 1).toString().padStart(4, '0');
+    try {
+      const result = await query(
+        `SELECT COALESCE(MAX(CAST(SUBSTRING(project_number FROM 'PRJ-[0-9]{4}-([0-9]+)') AS INT)), 0) as max_seq
+         FROM projects WHERE project_number LIKE $1;`,
+        [`PRJ-${year}-%`]
+      );
+      const maxSeq = Number(result.rows?.[0]?.max_seq || 0);
+      if (maxSeq > 0) {
+        return `PRJ-${year}-${String(maxSeq + 1).padStart(4, '0')}`;
+      }
+    } catch (_) {}
+    const fb = await query(`SELECT COUNT(*)::int as count FROM projects WHERE project_number LIKE $1;`, [`PRJ-${year}-%`]);
+    const next = ((fb.rows?.[0]?.count || 0) + 1).toString().padStart(4, '0');
     return `PRJ-${year}-${next}`;
   }
 

@@ -1,28 +1,26 @@
+import path from 'path';
+import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
-dotenv.config();
-import pool from './src/config/db.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+dotenv.config({ path: path.join(__dirname, '../../.env') });
+
+const { default: pool } = await import('../../src/config/db.js');
 
 async function addMfaColumns() {
   try {
-    console.log('[MFA Setup] 🔧 Verificando columnas en la tabla usuarios...');
-
-    // Añadir mfa_secret
+    console.log('[MFA Setup] 🔧 Verificando columnas de seguridad en users...');
     await pool.query(`
-      ALTER TABLE users 
-      ADD COLUMN IF NOT EXISTS mfa_secret VARCHAR(255);
+      ALTER TABLE users
+        ADD COLUMN IF NOT EXISTS mfa_secret VARCHAR(255),
+        ADD COLUMN IF NOT EXISTS mfa_enabled BOOLEAN DEFAULT FALSE,
+        ADD COLUMN IF NOT EXISTS backup_email VARCHAR(255);
     `);
-    console.log('[MFA Setup] ✅ Columna mfa_secret asegurada.');
-
-    // Añadir mfa_enabled
-    await pool.query(`
-      ALTER TABLE users 
-      ADD COLUMN IF NOT EXISTS mfa_enabled BOOLEAN DEFAULT FALSE;
-    `);
-    console.log('[MFA Setup] ✅ Columna mfa_enabled asegurada.');
-
-    console.log('[MFA Setup] 🎉 Base de datos lista para MFA.');
+    console.log('[MFA Setup] 🎉 Columnas mfa_secret, mfa_enabled y backup_email aseguradas.');
   } catch (error) {
     console.error('[MFA Setup] ❌ Error modificando la base de datos:', error.message);
+    process.exitCode = 1;
   } finally {
     await pool.end();
   }

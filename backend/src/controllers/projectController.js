@@ -12,7 +12,11 @@ export const create = async (req, res, next) => {
 
 export const getAll = async (req, res, next) => {
   try {
-    const projects = await projectModel.findAll(req.query);
+    const filters = { ...req.query };
+    if (req.user?.role === 'CLIENT' && req.clientScope) {
+      filters.client_id = req.clientScope.userId;
+    }
+    const projects = await projectModel.findAll(filters);
     res.json({ projects });
   } catch (error) { next(error); }
 };
@@ -21,6 +25,9 @@ export const getById = async (req, res, next) => {
   try {
     const project = await projectModel.findById(req.params.id);
     if (!project) return res.status(404).json({ error: 'Proyecto no encontrado.' });
+    if (req.user?.role === 'CLIENT' && String(project.client_id) !== String(req.user.userId)) {
+      return res.status(403).json({ error: 'No tiene permisos para ver este proyecto.' });
+    }
     res.json({ project });
   } catch (error) { next(error); }
 };

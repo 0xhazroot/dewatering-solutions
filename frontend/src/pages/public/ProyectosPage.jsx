@@ -1,5 +1,4 @@
-import React from 'react';
-import { Target, MapPin, CheckCircle, Award } from 'lucide-react';
+import { MapPin, Award } from 'lucide-react';
 
 const ProyectosPage = () => {
   const proyectos = [

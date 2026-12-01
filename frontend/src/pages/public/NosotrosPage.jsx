@@ -1,4 +1,3 @@
-import React from 'react';
 import { Target, Eye, Shield, CheckCircle, Users, Zap, Award, BookOpen } from 'lucide-react';
 
 const NosotrosPage = () => {

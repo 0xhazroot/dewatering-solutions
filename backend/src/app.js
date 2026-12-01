@@ -3,6 +3,10 @@ import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import errorHandler from './middlewares/errorHandler.js';
+import { requireAuth } from './middlewares/authMiddleware.js';
+import { requireRole } from './middlewares/rbacMiddleware.js';
+import { LOCAL_UPLOADS_DIR, getStorageInfo } from './config/storage.js';
+import { query, getDbEngineState } from './config/db.js';
 
 // Rutas de la plataforma Dewatering Solutions
 import authRoutes from './routes/authRoutes.js';
@@ -16,15 +20,19 @@ import documentRoutes from './routes/documentRoutes.js';
 import auditRoutes from './routes/auditRoutes.js';
 import chatRoutes from './routes/chatRoutes.js';
 import aiRoutes from './routes/aiRoutes.js';
+import storeRoutes from './routes/storeRoutes.js';
 
 const app = express();
 
 // Middlewares Globales
-app.use(helmet());
+app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(cors());
 app.use(express.json({ limit: '15mb' }));
 app.use(express.urlencoded({ limit: '15mb', extended: true }));
 app.use(morgan('dev'));
+
+// Servir respaldos locales si aplica
+app.use('/uploads', express.static(LOCAL_UPLOADS_DIR));
 
 // ==================== RUTAS ====================
 app.use('/api/auth', authRoutes);
@@ -38,52 +46,60 @@ app.use('/api/documents', documentRoutes);
 app.use('/api/audit', auditRoutes);
 app.use('/api/chat', chatRoutes);
 app.use('/api/ai', aiRoutes);
+app.use('/api/stores', storeRoutes);
 
-// Health Check
-app.get('/api/health', (req, res) => {
+// Health Check con telemetría real de BD y AWS S3
+app.get('/api/health', async (_req, res) => {
+  let dbStatus = 'connected';
+  try {
+    await query('SELECT 1');
+    if (getDbEngineState() === 'in_memory_fallback') {
+      dbStatus = 'in_memory_fallback';
+    }
+  } catch (_) {
+    dbStatus = 'degraded';
+  }
   res.status(200).json({
     status: 'ok',
     message: 'Dewatering Solutions API is running.',
-    version: '1.0.0',
+    version: '1.1.0',
+    database: dbStatus,
+    storage: getStorageInfo(),
     endpoints: [
       '/api/auth', '/api/users', '/api/leads', '/api/quotations',
-      '/api/services', '/api/products', '/api/projects', '/api/documents', '/api/audit'
+      '/api/services', '/api/products', '/api/projects', '/api/documents',
+      '/api/stores', '/api/audit', '/api/chat', '/api/ai', '/api/dashboard'
     ]
   });
 });
 
-// Dashboard KPIs agregados
-app.get('/api/dashboard', async (req, res, next) => {
+// Dashboard KPIs agregados (protegido con middlewares oficiales)
+app.get('/api/dashboard', requireAuth, requireRole(['SUPER_ADMIN', 'OPERATOR']), async (_req, res, next) => {
   try {
-    const { requireAuth } = await import('./middlewares/authMiddleware.js');
-    // Verificar auth inline
-    const authHeader = req.headers.authorization;
-    if (!authHeader) return res.status(401).json({ error: 'Auth requerida.' });
-
-    const jwt = (await import('jsonwebtoken')).default;
-    const decoded = jwt.verify(authHeader.split(' ')[1], process.env.JWT_SECRET);
-    
-    // RBAC: Clientes no tienen acceso a métricas ni telemetría global
-    if (decoded.role === 'CLIENT') {
-      return res.status(403).json({ error: 'Acceso no autorizado para rol CLIENT.' });
-    }
-    
-    const [userModel, leadModel, quotationModel, projectModel] = await Promise.all([
-      import('./models/userModel.js'), import('./models/leadModel.js'),
-      import('./models/quotationModel.js'), import('./models/projectModel.js')
+    const [userModel, leadModel, quotationModel, projectModel, storeModel, auditModel] = await Promise.all([
+      import('./models/userModel.js'),
+      import('./models/leadModel.js'),
+      import('./models/quotationModel.js'),
+      import('./models/projectModel.js'),
+      import('./models/storeModel.js'),
+      import('./models/auditModel.js')
     ]);
 
-    const [users, leads, quotations, projects] = await Promise.all([
-      userModel.default.getStats(), leadModel.default.getStats(),
-      quotationModel.default.getStats(), projectModel.default.getStats()
+    const [users, leads, quotations, projects, stores, audit] = await Promise.all([
+      userModel.default.getStats(),
+      leadModel.default.getStats(),
+      quotationModel.default.getStats(),
+      projectModel.default.getStats(),
+      storeModel.default.findAll(),
+      auditModel.default.getStats()
     ]);
 
-    res.json({ users, leads, quotations, projects });
+    res.json({ users, leads, quotations, projects, storesCount: stores.length, audit });
   } catch (error) { next(error); }
 });
 
 // 404
-app.use((req, res) => {
+app.use((_req, res) => {
   res.status(404).json({ error: 'Endpoint not found' });
 });
 

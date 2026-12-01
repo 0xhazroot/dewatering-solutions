@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import DashboardLayout from '../components/DashboardLayout.jsx';
-import { Plus, Pencil, Trash2, X, Search, ShieldAlert, CheckCircle, XCircle, Lock, Eye, EyeOff } from 'lucide-react';
+import { Plus, Pencil, Trash2, X, Search, CheckCircle, XCircle, Lock, Eye, EyeOff } from 'lucide-react';
 import Swal from 'sweetalert2';
 import api from '../services/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -13,94 +13,113 @@ const RolesPage = () => {
   const [showModal, setShowModal] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [editing, setEditing] = useState(null);
-  const [form, setForm] = useState({ 
-    full_name: '', 
-    email: '', 
-    password: 'Dewatering@2026', 
-    role: 'CLIENT', 
-    is_active: true 
+  const [form, setForm] = useState({
+    full_name: '',
+    email: '',
+    company: '',
+    phone: '',
+    password: 'Dewatering@2026',
+    role: 'CLIENT',
+    is_active: true
   });
   const [error, setError] = useState('');
 
-  const fetchUsers = async () => {
-    try { 
-      const r = await api.get('/users'); 
-      setUsers(r.data.users || []); 
+  const fetchUsers = useCallback(async () => {
+    try {
+      const r = await api.get('/users');
+      setUsers(r.data.users || []);
+    } catch {
+      setUsers([]);
+    } finally {
+      setLoading(false);
     }
-    catch { setUsers([]); }
-    finally { setLoading(false); }
-  };
-  useEffect(() => { fetchUsers(); }, []);
+  }, []);
 
-  const openCreate = () => { 
-    setEditing(null); 
-    setForm({ 
-      full_name: '', 
-      email: '', 
-      password: 'Dewatering@2026', 
-      role: 'CLIENT', 
-      is_active: true 
-    }); 
-    setError(''); 
+  useEffect(() => {
+    let active = true;
+    api.get('/users')
+      .then(r => { if (active) setUsers(r.data.users || []); })
+      .catch(() => { if (active) setUsers([]); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  const openCreate = () => {
+    setEditing(null);
+    setForm({
+      full_name: '',
+      email: '',
+      company: '',
+      phone: '',
+      password: 'Dewatering@2026',
+      role: 'CLIENT',
+      is_active: true
+    });
+    setError('');
     setShowPassword(false);
-    setShowModal(true); 
+    setShowModal(true);
   };
 
-  const openEdit = (u) => { 
-    setEditing(u); 
-    setForm({ 
-      full_name: u.full_name || '', 
-      email: u.email, 
-      password: '', 
-      role: u.role || 'CLIENT', 
-      is_active: u.is_active 
-    }); 
-    setError(''); 
+  const openEdit = (u) => {
+    setEditing(u);
+    setForm({
+      full_name: u.full_name || '',
+      email: u.email,
+      company: u.company || '',
+      phone: u.phone || '',
+      password: '',
+      role: u.role || 'CLIENT',
+      is_active: u.is_active
+    });
+    setError('');
     setShowPassword(false);
-    setShowModal(true); 
+    setShowModal(true);
   };
 
   const handleSubmit = async (e) => {
-    e.preventDefault(); 
+    e.preventDefault();
     setError('');
     try {
-      if (editing) { 
-        const payload = { 
-          full_name: form.full_name, 
-          role: form.role, 
-          is_active: form.is_active 
+      if (editing) {
+        const payload = {
+          full_name: form.full_name,
+          company: form.company || null,
+          phone: form.phone || null,
+          role: form.role,
+          is_active: form.is_active
         };
         if (form.password && form.password.trim() !== '') {
-          payload.password = form.password;
+          payload.password = form.password.trim();
         }
-        await api.put(`/users/${editing.id}`, payload); 
-      }
-      else { 
-        const passwordToUse = form.password && form.password.trim() !== '' 
-          ? form.password 
+        await api.put(`/users/${editing.id}`, payload);
+      } else {
+        const passwordToUse = form.password && form.password.trim() !== ''
+          ? form.password.trim()
           : 'Dewatering@2026';
 
-        await api.post('/auth/register', { 
+        await api.post('/users', {
           full_name: form.full_name,
           email: form.email,
+          company: form.company || null,
+          phone: form.phone || null,
           password: passwordToUse,
           role: form.role,
           is_active: form.is_active
-        }); 
+        });
       }
-      setShowModal(false); 
-      fetchUsers();
-      Swal.fire({ 
-        title: 'Éxito', 
-        text: editing ? 'Usuario actualizado correctamente.' : 'Usuario creado exitosamente.', 
-        icon: 'success', 
-        timer: 1500, 
-        showConfirmButton: false, 
-        background: 'var(--bg-primary)', 
-        color: 'var(--text-primary)' 
+      setShowModal(false);
+      await fetchUsers();
+      Swal.fire({
+        title: 'Éxito',
+        text: editing ? 'Usuario actualizado correctamente.' : 'Usuario creado exitosamente.',
+        icon: 'success',
+        timer: 1500,
+        showConfirmButton: false,
+        background: 'var(--bg-primary)',
+        color: 'var(--text-primary)'
       });
-    } catch (err) { 
-      setError(err.response?.data?.error || 'Error al guardar el usuario.'); 
+    } catch (err) {
+      setError(err.response?.data?.error || 'Error al guardar el usuario.');
     }
   };
 
@@ -128,33 +147,33 @@ const RolesPage = () => {
       color: 'var(--text-primary)'
     });
     if (!result.isConfirmed) return;
-    try { 
-      await api.delete(`/users/${userToDelete.id}`); 
-      fetchUsers(); 
-      Swal.fire({ 
-        title: 'Eliminado', 
-        text: 'El usuario ha sido eliminado correctamente.', 
-        icon: 'success', 
-        timer: 1500, 
-        showConfirmButton: false, 
-        background: 'var(--bg-primary)', 
-        color: 'var(--text-primary)' 
+    try {
+      const res = await api.delete(`/users/${userToDelete.id}`);
+      await fetchUsers();
+      Swal.fire({
+        title: 'Completado',
+        text: res.data?.message || 'El usuario ha sido eliminado correctamente.',
+        icon: 'success',
+        timer: 1700,
+        showConfirmButton: false,
+        background: 'var(--bg-primary)',
+        color: 'var(--text-primary)'
       });
-    }
-    catch (err) { 
-      Swal.fire({ 
-        title: 'Error', 
-        text: err.response?.data?.error || 'Error al eliminar usuario', 
-        icon: 'error', 
-        background: 'var(--bg-primary)', 
-        color: 'var(--text-primary)' 
-      }); 
+    } catch (err) {
+      Swal.fire({
+        title: 'Error',
+        text: err.response?.data?.error || 'Error al eliminar usuario',
+        icon: 'error',
+        background: 'var(--bg-primary)',
+        color: 'var(--text-primary)'
+      });
     }
   };
 
-  const filteredUsers = users.filter(u => 
+  const filteredUsers = users.filter(u =>
     (u.full_name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
     (u.email || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+    (u.company || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
     (u.role || '').toLowerCase().includes(searchTerm.toLowerCase())
   );
 
@@ -163,11 +182,11 @@ const RolesPage = () => {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', gap: '1rem', flexWrap: 'wrap' }}>
         <div style={{ position: 'relative', flex: 1, maxWidth: 360 }}>
           <Search size={16} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary)' }}/>
-          <input 
-            className="input-control" 
-            placeholder="Buscar por nombre, correo o rol..." 
-            value={searchTerm} 
-            onChange={e => setSearchTerm(e.target.value)} 
+          <input
+            className="input-control"
+            placeholder="Buscar por nombre, empresa, correo o rol..."
+            value={searchTerm}
+            onChange={e => setSearchTerm(e.target.value)}
             style={{ paddingLeft: '2.2rem' }}
           />
         </div>
@@ -200,11 +219,11 @@ const RolesPage = () => {
                   <tr key={u.id} style={{ borderBottom: '1px solid var(--border-color)', transition: 'background 0.15s' }}>
                     <td style={{ padding: '0.85rem 1.25rem' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                        <div style={{ 
-                          width: 34, height: 34, borderRadius: '50%', 
-                          background: isSelf ? 'var(--accent-gradient)' : 'var(--border-color)', 
-                          display: 'flex', alignItems: 'center', justifyContent: 'center', 
-                          color: isSelf ? '#fff' : 'var(--text-primary)', fontSize: '0.8rem', fontWeight: 700 
+                        <div style={{
+                          width: 34, height: 34, borderRadius: '50%',
+                          background: isSelf ? 'var(--accent-gradient)' : 'var(--border-color)',
+                          display: 'flex', alignItems: 'center', justifyContent: 'center',
+                          color: isSelf ? '#fff' : 'var(--text-primary)', fontSize: '0.8rem', fontWeight: 700
                         }}>
                           {(u.full_name || u.email || '?')[0].toUpperCase()}
                         </div>
@@ -225,26 +244,26 @@ const RolesPage = () => {
                       {u.email}
                     </td>
                     <td style={{ padding: '0.85rem 1.25rem' }}>
-                      <span style={{ 
-                        padding: '0.2rem 0.6rem', borderRadius: '100px', fontSize: '0.75rem', fontWeight: 700, 
-                        backgroundColor: u.role === 'SUPER_ADMIN' ? 'rgba(239,68,68,0.1)' : u.role === 'OPERATOR' ? 'rgba(37,99,235,0.1)' : 'rgba(16,185,129,0.1)', 
-                        color: u.role === 'SUPER_ADMIN' ? '#ef4444' : u.role === 'OPERATOR' ? '#2563eb' : '#10b981' 
+                      <span style={{
+                        padding: '0.2rem 0.6rem', borderRadius: '100px', fontSize: '0.75rem', fontWeight: 700,
+                        backgroundColor: u.role === 'SUPER_ADMIN' ? 'rgba(239,68,68,0.1)' : u.role === 'OPERATOR' ? 'rgba(37,99,235,0.1)' : 'rgba(16,185,129,0.1)',
+                        color: u.role === 'SUPER_ADMIN' ? '#ef4444' : u.role === 'OPERATOR' ? '#2563eb' : '#10b981'
                       }}>
                         {u.role}
                       </span>
                     </td>
                     <td style={{ padding: '0.85rem 1.25rem' }}>
-                      {u.is_active ? 
+                      {u.is_active ?
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--success)', fontSize: '0.8rem', fontWeight: 600 }}>
                           <CheckCircle size={14}/> Activo
-                        </span> : 
+                        </span> :
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--danger)', fontSize: '0.8rem', fontWeight: 600 }}>
                           <XCircle size={14}/> Suspendido
                         </span>
                       }
                     </td>
                     <td style={{ padding: '0.85rem 1.25rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                      {u.created_at ? new Date(u.created_at).toLocaleDateString() : '—'}
+                      {u.created_at ? new Date(u.created_at).toLocaleDateString('es-PE') : '—'}
                     </td>
                     <td style={{ padding: '0.85rem 1.25rem' }}>
                       <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
@@ -272,51 +291,60 @@ const RolesPage = () => {
 
       {showModal && (
         <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 200, padding: '1rem' }} onClick={() => setShowModal(false)}>
-          <div className="card animate-fade-in" style={{ width: '100%', maxWidth: 460, padding: '2rem', maxHeight: '90vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
+          <div className="card animate-fade-in" style={{ width: '100%', maxWidth: 480, padding: '2rem', maxHeight: '90vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
               <h3 style={{ color: 'var(--text-primary)', margin: 0 }}>{editing ? 'Editar Usuario' : 'Nuevo Usuario'}</h3>
               <button className="btn-ghost" onClick={() => setShowModal(false)} style={{ width: 32, height: 32 }}><X size={18}/></button>
             </div>
-            
+
             {error && (
               <div style={{ backgroundColor: 'rgba(239,68,68,0.1)', color: 'var(--danger)', padding: '0.75rem', borderRadius: 8, marginBottom: '1.2rem', fontSize: '0.85rem', borderLeft: '3px solid var(--danger)' }}>
                 {error}
               </div>
             )}
-            
+
             <form onSubmit={handleSubmit}>
               <div className="input-group" style={{ marginBottom: '1rem' }}>
                 <label className="input-label" style={{ fontWeight: 600, fontSize: '0.85rem' }}>Nombre Completo</label>
-                <input 
-                  className="input-control" 
-                  required 
+                <input
+                  className="input-control"
+                  required
                   placeholder="Ej. Luis Ramírez"
-                  value={form.full_name} 
-                  onChange={e => setForm({...form, full_name: e.target.value})} 
+                  value={form.full_name}
+                  onChange={e => setForm({ ...form, full_name: e.target.value })}
                 />
               </div>
 
               <div className="input-group" style={{ marginBottom: '1rem' }}>
                 <label className="input-label" style={{ fontWeight: 600, fontSize: '0.85rem' }}>Correo Electrónico</label>
-                <input 
-                  type="email" 
-                  className="input-control" 
-                  required 
+                <input
+                  type="email"
+                  className="input-control"
+                  required
                   placeholder="usuario@empresa.com"
-                  value={form.email} 
-                  onChange={e => setForm({...form, email: e.target.value})} 
-                  disabled={!!editing} 
+                  value={form.email}
+                  onChange={e => setForm({ ...form, email: e.target.value })}
+                  disabled={!!editing}
                 />
               </div>
 
-              {/* CAMPO DE CONTRASEÑA */}
+              <div className="input-group" style={{ marginBottom: '1rem' }}>
+                <label className="input-label" style={{ fontWeight: 600, fontSize: '0.85rem' }}>Empresa / Unidad Minera</label>
+                <input
+                  className="input-control"
+                  placeholder="Ej. Minera Andina SAC / Dewatering Solutions"
+                  value={form.company}
+                  onChange={e => setForm({ ...form, company: e.target.value })}
+                />
+              </div>
+
               <div className="input-group" style={{ marginBottom: '1rem' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <label className="input-label" style={{ fontWeight: 600, fontSize: '0.85rem' }}>
                     {editing ? 'Nueva Contraseña (Opcional)' : 'Contraseña de Acceso'}
                   </label>
-                  <button 
-                    type="button" 
+                  <button
+                    type="button"
                     onClick={() => setShowPassword(!showPassword)}
                     style={{ background: 'none', border: 'none', color: 'var(--accent-primary)', fontSize: '0.75rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}
                   >
@@ -324,13 +352,13 @@ const RolesPage = () => {
                   </button>
                 </div>
                 <div style={{ position: 'relative' }}>
-                  <input 
+                  <input
                     type={showPassword ? 'text' : 'password'}
-                    className="input-control" 
+                    className="input-control"
                     required={!editing}
                     placeholder={editing ? 'Dejar en blanco para conservar actual' : 'Ej. Dewatering@2026'}
-                    value={form.password} 
-                    onChange={e => setForm({...form, password: e.target.value})} 
+                    value={form.password}
+                    onChange={e => setForm({ ...form, password: e.target.value })}
                   />
                 </div>
                 <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.35rem', lineHeight: 1.3 }}>
@@ -340,7 +368,7 @@ const RolesPage = () => {
 
               <div className="input-group" style={{ marginBottom: '1.2rem' }}>
                 <label className="input-label" style={{ fontWeight: 600, fontSize: '0.85rem' }}>Rol del Sistema</label>
-                <select className="input-control" value={form.role} onChange={e => setForm({...form, role: e.target.value})}>
+                <select className="input-control" value={form.role} onChange={e => setForm({ ...form, role: e.target.value })}>
                   <option value="CLIENT">CLIENT (Portal de Proyectos y Cotizaciones)</option>
                   <option value="OPERATOR">OPERATOR (Comercial / CRM / Operaciones)</option>
                   <option value="SUPER_ADMIN">SUPER_ADMIN (Control Total / Auditoría / IA)</option>
@@ -348,12 +376,12 @@ const RolesPage = () => {
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1.5rem', padding: '0.4rem 0' }}>
-                <input 
-                  type="checkbox" 
-                  id="activeUser" 
-                  checked={form.is_active} 
-                  onChange={e => setForm({...form, is_active: e.target.checked})} 
-                  style={{ width: '16px', height: '16px', accentColor: 'var(--accent-primary)', cursor: 'pointer' }} 
+                <input
+                  type="checkbox"
+                  id="activeUser"
+                  checked={form.is_active}
+                  onChange={e => setForm({ ...form, is_active: e.target.checked })}
+                  style={{ width: '16px', height: '16px', accentColor: 'var(--accent-primary)', cursor: 'pointer' }}
                 />
                 <label htmlFor="activeUser" style={{ fontSize: '0.88rem', color: 'var(--text-primary)', cursor: 'pointer', fontWeight: 500 }}>
                   Acceso Habilitado (Permitir Ingreso)
@@ -361,7 +389,7 @@ const RolesPage = () => {
               </div>
 
               <div style={{ display: 'flex', gap: '0.75rem' }}>
-                <button type="button" className="btn btn-secondary" onClick={() => setShowModal(false)} style={{ flex: 1 }}>
+                <button type="button" className="btn btn-ghost" onClick={() => setShowModal(false)} style={{ flex: 1 }}>
                   Cancelar
                 </button>
                 <button type="submit" className="btn btn-primary" style={{ flex: 2 }}>

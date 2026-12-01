@@ -1,3 +1,5 @@
+import crypto from 'crypto';
+import jwt from 'jsonwebtoken';
 import { GoogleGenAI } from '@google/genai';
 import { query } from '../config/db.js';
 import leadModel from '../models/leadModel.js';
@@ -9,19 +11,27 @@ dotenv.config();
 const geminiKey = process.env.GEMINI_API_KEY;
 const groqKey = process.env.GROQ_API_KEY;
 const openRouterKey = process.env.OPENROUTER_API_KEY;
-const WHATSAPP_CORPORATE_NUMBER = process.env.WHATSAPP_NUMBER || '51987654321';
+const WHATSAPP_CORPORATE_NUMBER = process.env.WHATSAPP_NUMBER || '51956710062';
+const JWT_SECRET = process.env.JWT_SECRET;
 
 let ai = null;
 let aiVertex = null;
 if (geminiKey) {
   try {
-    ai = new GoogleGenAI({ apiKey: geminiKey });
     if (geminiKey.startsWith('AQ.')) {
       aiVertex = new GoogleGenAI({ vertexai: true, apiKey: geminiKey });
+    } else {
+      ai = new GoogleGenAI({ apiKey: geminiKey });
     }
   } catch (_) {
     ai = null;
+    aiVertex = null;
   }
+}
+
+export function signQuotationDownloadToken(quotationId) {
+  if (!JWT_SECRET) return '';
+  return jwt.sign({ purpose: 'QUOTATION_PDF', quotationId: String(quotationId) }, JWT_SECRET, { expiresIn: '15d' });
 }
 
 // Catálogo base garantizado de Dewatering Solutions con precios referenciales B2B para el Agente Transaccional
@@ -110,7 +120,6 @@ REGLAS DE ORO DE RESPUESTA:
 function detectAndRunSizingCalculator(userMessage) {
   const msg = userMessage.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
-  // Solo activar si el usuario explícitamente pide calcular o dimensionar
   const hasExplicitIntent =
     msg.includes('calcula') ||
     msg.includes('calcular') ||
@@ -122,7 +131,6 @@ function detectAndRunSizingCalculator(userMessage) {
 
   if (!hasExplicitIntent) return null;
 
-  // Requerir que haya un número real de caudal
   const flowMatch = msg.match(/(\d+(?:\.\d+)?)\s*(?:m3\/h|m³\/h|m3|metros cubicos)/i) || msg.match(/caudal\s*(?:de)?\s*(\d+(?:\.\d+)?)/i);
   if (!flowMatch) return null;
 
@@ -132,21 +140,20 @@ function detectAndRunSizingCalculator(userMessage) {
   const solidsMatch = msg.match(/(\d+(?:\.\d+)?)\s*%\s*(?:de\s*solidos|solidos|cp)?/i);
   const solidsPct = solidsMatch ? Math.min(Math.max(parseFloat(solidsMatch[1]), 5), 75) : 32;
 
-  // Balance metalúrgico de pulpa (Gravedad específica mineral típica Sg = 2.75)
   const sgSolid = 2.75;
   const cw = solidsPct / 100;
-  const pulpDensity = +(1 / (cw / sgSolid + (1 - cw))).toFixed(2); // t/m3
-  const massFlowTph = +(flowM3h * pulpDensity * cw).toFixed(2); // TPH secos
-  const massFlowTpd = +(massFlowTph * 24).toFixed(0); // TPD secos
-  const filtrationRate = 110; // kg/m2·h tasa diseño típica para concentrado/relave
+  const pulpDensity = +(1 / (cw / sgSolid + (1 - cw))).toFixed(2);
+  const massFlowTph = +(flowM3h * pulpDensity * cw).toFixed(2);
+  const massFlowTpd = +(massFlowTph * 24).toFixed(0);
+  const filtrationRate = 110;
   const requiredAreaM2 = Math.ceil((massFlowTph * 1000) / filtrationRate);
   const platesNeeded = Math.max(15, Math.ceil(requiredAreaM2 / 2.5));
 
-  const recommendedFilter =
-    flowM3h > 18 || requiredAreaM2 > 70
-      ? 'Filtro Prensa Automático FPA-1500 (200 m², 80 placas, 16 bar)'
-      : 'Filtro Prensa Manual FPM-800 (60 m², 30 placas, 12 bar)';
-  const unitsNeeded = Math.max(1, Math.ceil(requiredAreaM2 / (flowM3h > 18 ? 200 : 60)));
+  const useLargeFilter = flowM3h > 18 || requiredAreaM2 > 70;
+  const recommendedFilter = useLargeFilter
+    ? 'Filtro Prensa Automático FPA-1500 (200 m², 80 placas, 16 bar)'
+    : 'Filtro Prensa Manual FPM-800 (60 m², 30 placas, 12 bar)';
+  const unitsNeeded = Math.max(1, Math.ceil(requiredAreaM2 / (useLargeFilter ? 200 : 60)));
   const recommendedPump =
     flowM3h > 80
       ? 'Bomba de Alimentación Centrífuga BA-200 (200 m³/h, 10 bar, 75 kW)'
@@ -183,10 +190,11 @@ function detectAndRunSizingCalculator(userMessage) {
 // ============================================================================
 // HERRAMIENTA AUTÓNOMA #2: FUNCTION CALLING (CREACIÓN DE LEAD + COTIZACIÓN PDF)
 // ============================================================================
-async function detectAndRunQuotationAgent(userMessage) {
+async function detectAndRunQuotationAgent(userMessage, currentUserId = null) {
   const msg = userMessage.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
-  // Solo activar si el usuario pide explícitamente cotizar
+  if (msg.includes('no quiero cotiza') || msg.includes('sin cotiza')) return null;
+
   const hasQuoteIntent =
     msg.includes('cotiza') ||
     msg.includes('cotizar') ||
@@ -197,24 +205,29 @@ async function detectAndRunQuotationAgent(userMessage) {
 
   if (!hasQuoteIntent) return null;
 
-  // Identificar el producto solicitado
-  let selectedProduct = DEFAULT_PRODUCTS[0]; // Por defecto FPA-1500
+  let selectedProduct = DEFAULT_PRODUCTS[0];
   for (const prod of DEFAULT_PRODUCTS) {
     const normName = prod.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     const codeMatch = normName.match(/[a-z]{2,3}-\d+/);
-    if ((codeMatch && msg.includes(codeMatch[0])) || (msg.includes('manual') && normName.includes('manual')) || (msg.includes('centrifuga') && normName.includes('ba-200')) || (msg.includes('diafragma') && normName.includes('bd-100')) || (msg.includes('espesador') && normName.includes('eac-20')) || (msg.includes('decanter') && normName.includes('dc-450'))) {
+    if (
+      (codeMatch && msg.includes(codeMatch[0])) ||
+      (msg.includes('manual') && normName.includes('manual')) ||
+      (msg.includes('centrifuga') && normName.includes('ba-200')) ||
+      (msg.includes('diafragma') && normName.includes('bd-100')) ||
+      (msg.includes('espesador') && normName.includes('eac-20')) ||
+      (msg.includes('decanter') && normName.includes('dc-450'))
+    ) {
       selectedProduct = prod;
       break;
     }
   }
 
-  // Extraer correo, teléfono o empresa si el usuario los escribió en el prompt
   const emailMatch = userMessage.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
   const phoneMatch = userMessage.match(/(?:\+?51)?\s*9\d{2}[\s-]?\d{3}[\s-]?\d{3}/);
   const companyMatch = userMessage.match(/(?:empresa|minera|compañia|cia|para)\s+([A-ZÁÉÍÓÚÑ][a-záéíóúñA-ZÁÉÍÓÚÑ0-9\s.&-]{2,35})/);
 
   const contactEmail = emailMatch ? emailMatch[0] : 'ingenieria.planta@corporacion-minera.pe';
-  const contactPhone = phoneMatch ? phoneMatch[0].replace(/\s+/g, '') : '+51987654321';
+  const contactPhone = phoneMatch ? phoneMatch[0].replace(/\s+/g, '') : '+51956710062';
   const companyName = companyMatch ? companyMatch[1].trim() : 'Compañía Minera Corporativa (vía Agente IA)';
   const contactName = 'Superintendente de Planta (Lead IA)';
 
@@ -239,7 +252,7 @@ async function detectAndRunQuotationAgent(userMessage) {
     priority: 'URGENT'
   });
 
-  // 2. Generar la Cotización Oficial (COT-2026-XXXX) en la Base de Datos
+  // 2. Generar la Cotización Oficial (COT-YYYY-XXXX) en la Base de Datos (created_by UUID o NULL)
   const quotationNumber = await quotationModel.getNextNumber();
   const validUntil = new Date(Date.now() + 15 * 86400000).toISOString().split('T')[0];
 
@@ -260,11 +273,13 @@ async function detectAndRunQuotationAgent(userMessage) {
     tax,
     total,
     currency: 'USD',
+    status: 'SENT',
     valid_until: validUntil,
-    created_by: 1
+    created_by: currentUserId || null
   });
 
-  const pdfUrl = `/api/quotations/${newQuotation.id}/pdf`;
+  const dlToken = signQuotationDownloadToken(newQuotation.id);
+  const pdfUrl = `/api/quotations/${newQuotation.id}/pdf${dlToken ? `?dl_token=${encodeURIComponent(dlToken)}` : ''}`;
   const waText = encodeURIComponent(
     `Hola equipo comercial de Dewatering Solutions, el Ingeniero Virtual IA generó mi Pre-Cotización Oficial *${quotationNumber}* por *${quantity}x ${selectedProduct.name}* (Total: USD $ ${total.toLocaleString('en-US', { minimumFractionDigits: 2 })} inc. IGV) para *${companyName}*. Deseo coordinar los detalles técnicos.`
   );
@@ -302,11 +317,12 @@ async function detectAndRunQuotationAgent(userMessage) {
 }
 
 async function generateQueryEmbedding(text) {
-  if (!ai) return null;
-  const modelsToTry = ['text-embedding-004', 'gemini-embedding-001', 'gemini-embedding-2'];
+  const embeddingClient = aiVertex || ai;
+  if (!embeddingClient) return null;
+  const modelsToTry = ['gemini-embedding-2', 'gemini-embedding-001'];
   for (const modelName of modelsToTry) {
     try {
-      const embeddingRes = await ai.models.embedContent({
+      const embeddingRes = await embeddingClient.models.embedContent({
         model: modelName,
         contents: text,
         config: { outputDimensionality: 768 }
@@ -314,7 +330,9 @@ async function generateQueryEmbedding(text) {
       if (embeddingRes?.embeddings?.[0]?.values) {
         return embeddingRes.embeddings[0].values;
       }
-    } catch (_) {}
+    } catch (_) {
+      // Try next model
+    }
   }
   return null;
 }
@@ -338,7 +356,7 @@ async function fetchKnowledgeData(userMessage) {
         [vectorStr]
       );
       matchedChunks = searchRes.rows
-        .filter(row => row.similarity > 0.35)
+        .filter(row => Number.isFinite(row.similarity) && row.similarity > 0.35)
         .map(row => ({ text: row.chunk_text, source: row.metadata?.source || 'Documento Técnico' }));
     }
   } catch (_) {}
@@ -379,7 +397,6 @@ function buildSmartRagResponse(userMessage, knowledge, calcResult, agentAction) 
 
   const responseParts = [];
 
-  // Si se activó el Agente Transaccional de Cotizaciones o la Calculadora Metalúrgica, mostrarlos en primer lugar
   if (agentAction) {
     responseParts.push(agentAction.markdownSummary);
   }
@@ -464,17 +481,46 @@ function buildSmartRagResponse(userMessage, knowledge, calcResult, agentAction) 
   return responseParts.join('\n\n');
 }
 
+async function logConversationRecord({ sessionId, userId, userMessage, botResponse, sources }) {
+  try {
+    const res = await query(
+      `INSERT INTO chatbot_conversations (session_id, user_id, user_message, bot_response, sources)
+       VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+      [
+        sessionId || crypto.randomUUID(),
+        userId || null,
+        userMessage || '[Archivo Adjunto]',
+        botResponse,
+        JSON.stringify(sources || [])
+      ]
+    );
+    return res.rows?.[0]?.id || null;
+  } catch (_) {
+    return null;
+  }
+}
+
 export const chatWithBot = async (req, res) => {
   try {
-    const { message, history, attachment } = req.body;
+    const { message, history, attachment, sessionId } = req.body;
 
     if (!message && !attachment) {
       return res.status(400).json({ error: 'El mensaje o archivo no puede estar vacío.' });
     }
 
-    // Procesamiento de adjuntos (PDF o Imagen)
+    // Extraer usuario opcional si envía Authorization Bearer
+    let currentUserId = null;
+    try {
+      const authHeader = req.headers.authorization;
+      if (authHeader?.startsWith('Bearer ') && JWT_SECRET) {
+        const decoded = jwt.verify(authHeader.split(' ')[1], JWT_SECRET);
+        currentUserId = decoded.userId || null;
+      }
+    } catch (_) {}
+
     let attachmentSummary = '';
     let extractedFileText = '';
+    const isImage = Boolean(attachment?.mimeType?.startsWith('image/') && attachment?.data);
 
     if (attachment && attachment.data) {
       try {
@@ -487,6 +533,9 @@ export const chatWithBot = async (req, res) => {
           attachmentSummary = `[ARCHIVO ADJUNTO PDF: "${attachment.name || 'documento.pdf'}"]\nContenido técnico extraído:\n${extractedFileText}`;
         } else if (mimeType.startsWith('image/')) {
           attachmentSummary = `[IMAGEN TÉCNICA ADJUNTA: "${attachment.name || 'foto.jpg'}"]`;
+        } else if (mimeType.startsWith('text/')) {
+          extractedFileText = fileBuffer.toString('utf8').slice(0, 4000);
+          attachmentSummary = `[ARCHIVO DE TEXTO ADJUNTO: "${attachment.name || 'notas.txt'}"]\n${extractedFileText}`;
         }
       } catch (err) {
         console.warn('[Attachment parse warning]:', err.message);
@@ -498,9 +547,9 @@ export const chatWithBot = async (req, res) => {
       message || (attachment ? 'Por favor analiza este archivo técnico adjunto y asesórame según el catálogo y requerimientos de planta.' : '')
     ].filter(Boolean).join('\n\n');
 
-    // 1. Ejecutar herramientas autónomas SOLO sobre el mensaje explícito del usuario (no sobre texto incidental del archivo)
+    // 1. Ejecutar herramientas autónomas sobre el mensaje explícito del usuario
     const calcResult = detectAndRunSizingCalculator(message || '');
-    const agentAction = await detectAndRunQuotationAgent(message || '');
+    const agentAction = await detectAndRunQuotationAgent(message || '', currentUserId);
 
     // 2. Recuperar contexto RAG y Catálogo según la consulta
     const queryForKnowledge = message && message.trim() ? message : (attachment ? 'resumen documento técnico' : '');
@@ -545,39 +594,39 @@ export const chatWithBot = async (req, res) => {
     const ragContext = sections.join('\n\n');
     const dynamicSystemContext = `${baseSystemContext}\n\n--- MEMORIA RAG Y CATÁLOGO OFICIAL ---\n${ragContext}\n--------------------------------------`;
 
-    // Helper para anexar el resumen de acción si el LLM externo no lo incluyó completo
     const finalizeReply = (llmText) => {
-      let finalText = llmText;
-      if (agentAction && !finalText.includes(agentAction.quotationNumber)) {
-        finalText = `${agentAction.markdownSummary}\n\n---\n\n${finalText}`;
-      } else if (calcResult && !finalText.includes('TPH')) {
-        finalText = `${calcResult.markdownReport}\n\n---\n\n${finalText}`;
+      let cleaned = (llmText || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+      if (agentAction && !cleaned.includes(agentAction.quotationNumber)) {
+        cleaned = `${agentAction.markdownSummary}\n\n---\n\n${cleaned}`;
+      } else if (calcResult && !cleaned.includes('TPH')) {
+        cleaned = `${calcResult.markdownReport}\n\n---\n\n${cleaned}`;
       }
-      return finalText;
+      return cleaned;
     };
 
     if (groqKey && !groqKey.includes('your_groq')) {
-      const isImage = attachment?.mimeType?.startsWith('image/');
       const groqModelsToTry = isImage
-        ? ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b']
+        ? ['meta-llama/llama-4-scout-17b-16e-instruct', 'qwen/qwen3.8-27b']
         : (process.env.GROQ_MODEL
-            ? [process.env.GROQ_MODEL, 'openai/gpt-oss-120b', 'qwen/qwen3.8-27b']
-            : ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b']);
+            ? [process.env.GROQ_MODEL, 'openai/gpt-oss-120b', 'llama-3.3-70b-versatile']
+            : ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile']);
 
       for (const gModel of groqModelsToTry) {
         try {
           const messagesPayload = [{ role: 'system', content: dynamicSystemContext }];
           if (Array.isArray(history)) {
             history.forEach(msg => {
-              messagesPayload.push({
-                role: msg.role === 'user' ? 'user' : 'assistant',
-                content: msg.text
-              });
+              const textVal = msg.text || msg.content;
+              if (textVal) {
+                messagesPayload.push({
+                  role: msg.role === 'user' ? 'user' : 'assistant',
+                  content: textVal
+                });
+              }
             });
           }
 
-          // Si el usuario envió imagen y el modelo soporta visión
-          if (isImage && gModel.includes('qwen')) {
+          if (isImage) {
             messagesPayload.push({
               role: 'user',
               content: [
@@ -608,8 +657,17 @@ export const chatWithBot = async (req, res) => {
 
           if (groqRes.ok) {
             const data = await groqRes.json();
+            const replyText = finalizeReply(data.choices[0].message.content);
+            const conversationId = await logConversationRecord({
+              sessionId,
+              userId: currentUserId,
+              userMessage: message || effectiveUserPrompt,
+              botResponse: replyText,
+              sources: ragSources
+            });
             return res.status(200).json({
-              response: finalizeReply(data.choices[0].message.content),
+              response: replyText,
+              conversationId,
               agentAction,
               calcResult,
               sources: ragSources,
@@ -625,13 +683,26 @@ export const chatWithBot = async (req, res) => {
         const messagesPayload = [{ role: 'system', content: dynamicSystemContext }];
         if (Array.isArray(history)) {
           history.forEach(msg => {
-            messagesPayload.push({
-              role: msg.role === 'user' ? 'user' : 'assistant',
-              content: msg.text
-            });
+            const textVal = msg.text || msg.content;
+            if (textVal) {
+              messagesPayload.push({
+                role: msg.role === 'user' ? 'user' : 'assistant',
+                content: textVal
+              });
+            }
           });
         }
-        messagesPayload.push({ role: 'user', content: message });
+        if (isImage) {
+          messagesPayload.push({
+            role: 'user',
+            content: [
+              { type: 'text', text: effectiveUserPrompt },
+              { type: 'image_url', image_url: { url: `data:${attachment.mimeType};base64,${attachment.data}` } }
+            ]
+          });
+        } else {
+          messagesPayload.push({ role: 'user', content: effectiveUserPrompt });
+        }
 
         const orRes = await fetch('https://openrouter.ai/api/v1/chat/completions', {
           method: 'POST',
@@ -649,8 +720,17 @@ export const chatWithBot = async (req, res) => {
 
         if (orRes.ok) {
           const data = await orRes.json();
+          const replyText = finalizeReply(data.choices[0].message.content);
+          const conversationId = await logConversationRecord({
+            sessionId,
+            userId: currentUserId,
+            userMessage: message || effectiveUserPrompt,
+            botResponse: replyText,
+            sources: ragSources
+          });
           return res.status(200).json({
-            response: finalizeReply(data.choices[0].message.content),
+            response: replyText,
+            conversationId,
             agentAction,
             calcResult,
             sources: ragSources
@@ -659,29 +739,42 @@ export const chatWithBot = async (req, res) => {
       } catch (_) {}
     }
 
-    if (ai) {
+    const geminiClients = [aiVertex, ai].filter(Boolean);
+    if (geminiClients.length > 0) {
       const formattedContents = [];
       if (Array.isArray(history)) {
         history.forEach(msg => {
-          formattedContents.push({
-            role: msg.role === 'user' ? 'user' : 'model',
-            parts: [{ text: msg.text }]
-          });
+          const textVal = msg.text || msg.content;
+          if (textVal) {
+            formattedContents.push({
+              role: msg.role === 'user' ? 'user' : 'model',
+              parts: [{ text: textVal }]
+            });
+          }
+        });
+      }
+      const userParts = [{ text: effectiveUserPrompt }];
+      if (isImage) {
+        userParts.push({
+          inlineData: {
+            data: attachment.data,
+            mimeType: attachment.mimeType
+          }
         });
       }
       formattedContents.push({
         role: 'user',
-        parts: [{ text: effectiveUserPrompt }]
+        parts: userParts
       });
 
-      const geminiModelsToTry = process.env.GEMINI_MODEL
-        ? [process.env.GEMINI_MODEL, 'gemini-3-flash-preview', 'gemini-3.1-flash-lite', 'gemini-flash-latest']
-        : ['gemini-3-flash-preview', 'gemini-3.1-flash-lite', 'gemini-flash-latest', 'gemini-2.5-flash'];
+      const geminiModelsToTry = [
+        process.env.GEMINI_MODEL,
+        'gemini-2.5-flash',
+        'gemini-2.0-flash',
+        'gemini-flash-latest'
+      ].filter(Boolean);
 
-      const clientsToTry = aiVertex ? [ai, aiVertex] : [ai];
-
-      for (const clientInstance of clientsToTry) {
-        if (!clientInstance) continue;
+      for (const clientInstance of geminiClients) {
         for (const modelName of geminiModelsToTry) {
           try {
             const response = await clientInstance.models.generateContent({
@@ -695,8 +788,17 @@ export const chatWithBot = async (req, res) => {
             });
 
             if (response?.text) {
+              const replyText = finalizeReply(response.text);
+              const conversationId = await logConversationRecord({
+                sessionId,
+                userId: currentUserId,
+                userMessage: message || effectiveUserPrompt,
+                botResponse: replyText,
+                sources: ragSources
+              });
               return res.status(200).json({
-                response: finalizeReply(response.text),
+                response: replyText,
+                conversationId,
                 modelUsed: modelName,
                 agentAction,
                 calcResult,
@@ -709,8 +811,16 @@ export const chatWithBot = async (req, res) => {
     }
 
     const fallbackReply = buildSmartRagResponse(effectiveUserPrompt, knowledge, calcResult, agentAction);
+    const conversationId = await logConversationRecord({
+      sessionId,
+      userId: currentUserId,
+      userMessage: message || effectiveUserPrompt,
+      botResponse: fallbackReply,
+      sources: ragSources
+    });
     return res.status(200).json({
       response: fallbackReply,
+      conversationId,
       agentAction,
       calcResult,
       sources: ragSources
@@ -723,12 +833,19 @@ export const chatWithBot = async (req, res) => {
 
 export const submitChatFeedback = async (req, res) => {
   try {
-    const { messageIndex, helpful, comment } = req.body;
+    const { conversationId, messageIndex, helpful, comment } = req.body;
+    const feedbackVal = helpful ? 'HELPFUL' : 'NOT_HELPFUL';
+    if (conversationId) {
+      await query(
+        `UPDATE chatbot_conversations SET feedback = $1 WHERE id = $2`,
+        [feedbackVal, conversationId]
+      ).catch(() => {});
+    }
     return res.status(200).json({
       message: 'Feedback registrado en telemetría RLHF.',
-      recorded: { messageIndex, helpful: Boolean(helpful), comment: comment || null, timestamp: new Date().toISOString() }
+      recorded: { conversationId: conversationId || null, messageIndex, helpful: Boolean(helpful), comment: comment || null, timestamp: new Date().toISOString() }
     });
-  } catch (error) {
+  } catch (_error) {
     return res.status(500).json({ error: 'No se pudo registrar el feedback.' });
   }
 };

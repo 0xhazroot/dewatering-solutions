@@ -1,20 +1,24 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import DashboardLayout from '../../components/DashboardLayout.jsx';
 import api from '../../services/api.js';
 import Swal from 'sweetalert2';
-import { Mail, Phone, Building, Briefcase, Clock, Search, Filter, MoreVertical, FileText, MessageCircle, Sparkles } from 'lucide-react';
+import { Mail, Phone, Building, Briefcase, Clock, Search, Filter, FileText, MessageCircle, Sparkles } from 'lucide-react';
 
 const COLUMNS = [
   { id: 'NEW', label: 'Nuevo', color: '#3b82f6', bg: 'rgba(59,130,246,0.1)' },
   { id: 'CONTACTED', label: 'Contactado', color: '#f59e0b', bg: 'rgba(245,158,11,0.1)' },
   { id: 'EVALUATING', label: 'Evaluando', color: '#8b5cf6', bg: 'rgba(139,92,246,0.1)' },
   { id: 'PROPOSAL', label: 'Propuesta', color: '#06b6d4', bg: 'rgba(6,182,212,0.1)' },
+  { id: 'NEGOTIATION', label: 'Negociación', color: '#ec4899', bg: 'rgba(236,72,153,0.1)' },
   { id: 'WON', label: 'Ganado', color: '#10b981', bg: 'rgba(16,185,129,0.1)' },
+  { id: 'LOST', label: 'Perdido', color: '#64748b', bg: 'rgba(100,116,139,0.1)' },
 ];
 
+const CORPORATE_WA = '51956710062';
+
 const buildLeadWhatsAppUrl = (lead) => {
-  const rawPhone = (lead?.contact_phone || '51987654321').replace(/[^0-9]/g, '');
-  const phone = rawPhone.length === 9 ? `51${rawPhone}` : rawPhone || '51987654321';
+  const rawPhone = (lead?.contact_phone || CORPORATE_WA).replace(/[^0-9]/g, '');
+  const phone = rawPhone.length === 9 ? `51${rawPhone}` : rawPhone || CORPORATE_WA;
   const msg = encodeURIComponent(
     `Hola *${lead?.contact_name || 'Estimado(a)'}* (${lead?.company_name || 'Corporación'}), le saluda el equipo de Ingeniería de *Dewatering Solutions (ISO 9001)* respecto a su requerimiento de *${lead?.service_interest || 'Separación Sólido-Líquido'}*. ¿Podemos coordinar los detalles técnicos por este medio?`
   );
@@ -25,6 +29,7 @@ const LeadsPage = () => {
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [sourceFilter, setSourceFilter] = useState('ALL');
   const [selectedLead, setSelectedLead] = useState(null);
   const [showQuoteForm, setShowQuoteForm] = useState(false);
   const [quoteTitle, setQuoteTitle] = useState('');
@@ -32,19 +37,24 @@ const LeadsPage = () => {
   const [quoteDesc, setQuoteDesc] = useState('');
   const [isQuoting, setIsQuoting] = useState(false);
 
-  const fetchLeads = async () => {
+  const fetchLeads = useCallback(async () => {
     try {
       const res = await api.get('/leads');
       setLeads(res.data?.leads || res.data || []);
-    } catch (error) {
-      console.error('Error fetching leads:', error);
+    } catch (err) {
+      console.error('Error fetching leads:', err);
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchLeads();
+    let active = true;
+    api.get('/leads')
+      .then(res => { if (active) setLeads(res.data?.leads || res.data || []); })
+      .catch(err => console.error('Error fetching leads:', err))
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, []);
 
   const handleDragStart = (e, leadId) => {
@@ -65,17 +75,24 @@ const LeadsPage = () => {
       setLeads(prev => prev.map(l => l.id.toString() === leadIdStr ? { ...l, status: targetStatus } : l));
       try {
         await api.put(`/leads/${leadIdStr}`, { status: targetStatus });
-      } catch (error) {
-        console.error('Error updating lead status:', error);
+      } catch (err) {
+        console.error('Error updating lead status:', err);
         fetchLeads();
       }
     }
   };
 
-  const filteredLeads = leads.filter(l =>
-    l.contact_name?.toLowerCase().includes(search.toLowerCase()) ||
-    l.company_name?.toLowerCase().includes(search.toLowerCase())
-  );
+  const filteredLeads = leads.filter(l => {
+    const matchesText =
+      l.contact_name?.toLowerCase().includes(search.toLowerCase()) ||
+      l.company_name?.toLowerCase().includes(search.toLowerCase()) ||
+      l.service_interest?.toLowerCase().includes(search.toLowerCase());
+    const matchesSource =
+      sourceFilter === 'ALL' ||
+      (sourceFilter === 'AI_AGENT' && l.source === 'AI_AGENT') ||
+      (sourceFilter === 'URGENT' && (l.priority === 'URGENT' || l.priority === 'HIGH'));
+    return matchesText && matchesSource;
+  });
 
   const handleSendQuote = async () => {
     if (!quoteTitle || !quoteAmount) return Swal.fire('Error', 'Ingrese título y monto', 'error');
@@ -83,6 +100,7 @@ const LeadsPage = () => {
     const amountVal = parseFloat(quoteAmount);
     const taxVal = +(amountVal * 0.18).toFixed(2);
     const totalVal = +(amountVal + taxVal).toFixed(2);
+    const validUntil = new Date(Date.now() + 15 * 86400000).toISOString().split('T')[0];
     try {
       await api.post('/quotations', {
         title: quoteTitle,
@@ -93,13 +111,17 @@ const LeadsPage = () => {
         tax: taxVal,
         total: totalVal,
         currency: 'USD',
+        status: 'SENT',
+        valid_until: validUntil
       });
-      Swal.fire('¡Éxito!', 'Cotización oficial generada (con código QR). El cliente la verá en su portal.', 'success');
+      await api.put(`/leads/${selectedLead.id}`, { status: 'PROPOSAL' }).catch(() => {});
+      await fetchLeads();
+      Swal.fire('¡Éxito!', 'Cotización oficial generada (con código QR) y enviada al portal del cliente.', 'success');
       setShowQuoteForm(false);
       setQuoteTitle('');
       setQuoteAmount('');
       setQuoteDesc('');
-    } catch (error) {
+    } catch {
       Swal.fire('Error', 'No se pudo generar la cotización', 'error');
     } finally {
       setIsQuoting(false);
@@ -109,28 +131,39 @@ const LeadsPage = () => {
   return (
     <DashboardLayout title="Leads (Prospectos)" subtitle="Gestión comercial omnicanal (Web, Agente IA y WhatsApp Business)">
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1.5rem', gap: '1rem', flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', gap: '0.5rem', flex: 1, minWidth: '300px' }}>
-          <div style={{ position: 'relative', flex: 1 }}>
+        <div style={{ display: 'flex', gap: '0.75rem', flex: 1, minWidth: '300px', flexWrap: 'wrap' }}>
+          <div style={{ position: 'relative', flex: 1, minWidth: 240 }}>
             <Search size={18} style={{ position: 'absolute', left: 12, top: 10, color: 'var(--text-secondary)' }} />
             <input
               type="text"
               className="input-control"
-              placeholder="Buscar por empresa o contacto..."
+              placeholder="Buscar por empresa, contacto o equipo..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               style={{ paddingLeft: '2.5rem', margin: 0 }}
             />
           </div>
-          <button className="btn btn-ghost"><Filter size={18} /> Filtros</button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+            <Filter size={16} color="var(--text-secondary)" />
+            <select
+              className="input-control"
+              value={sourceFilter}
+              onChange={e => setSourceFilter(e.target.value)}
+              style={{ width: 'auto', minWidth: 185 }}
+            >
+              <option value="ALL">Todos los prospectos</option>
+              <option value="AI_AGENT">✨ Captados por Agente IA</option>
+              <option value="URGENT">🔥 Prioridad Alta / Urgente</option>
+            </select>
+          </div>
         </div>
       </div>
 
-      {/* KANBAN BOARD */}
       {loading ? (
         <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-secondary)' }}>Cargando pipeline...</div>
       ) : (
         <div style={{
-          display: 'flex', gap: '1.5rem', overflowX: 'auto', paddingBottom: '1rem',
+          display: 'flex', gap: '1.25rem', overflowX: 'auto', paddingBottom: '1rem',
           minHeight: 'calc(100vh - 250px)'
         }}>
           {COLUMNS.map(column => {
@@ -141,7 +174,7 @@ const LeadsPage = () => {
                 onDragOver={handleDragOver}
                 onDrop={(e) => handleDrop(e, column.id)}
                 style={{
-                  flex: '0 0 320px',
+                  flex: '0 0 300px',
                   backgroundColor: 'var(--bg-secondary)',
                   borderRadius: 'var(--radius-lg)',
                   border: '1px solid var(--border-color)',
@@ -149,14 +182,13 @@ const LeadsPage = () => {
                   maxHeight: 'calc(100vh - 250px)'
                 }}
               >
-                {/* Column Header */}
                 <div style={{
-                  padding: '1.25rem', borderBottom: '1px solid var(--border-color)',
+                  padding: '1.1rem 1.25rem', borderBottom: '1px solid var(--border-color)',
                   display: 'flex', justifyContent: 'space-between', alignItems: 'center'
                 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <div style={{ width: 12, height: 12, borderRadius: '50%', backgroundColor: column.color }}></div>
-                    <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>{column.label}</h3>
+                    <h3 style={{ fontSize: '0.95rem', fontWeight: 700 }}>{column.label}</h3>
                   </div>
                   <span style={{
                     backgroundColor: 'var(--bg-primary)', padding: '0.2rem 0.6rem',
@@ -166,7 +198,6 @@ const LeadsPage = () => {
                   </span>
                 </div>
 
-                {/* Column Body (Draggable items) */}
                 <div style={{ padding: '1rem', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                   {columnLeads.map(lead => (
                     <div
@@ -176,7 +207,7 @@ const LeadsPage = () => {
                       onClick={() => setSelectedLead(lead)}
                       style={{
                         backgroundColor: 'var(--bg-primary)',
-                        padding: '1.25rem', borderRadius: 'var(--radius-md)',
+                        padding: '1.15rem', borderRadius: 'var(--radius-md)',
                         border: lead.source === 'AI_AGENT' ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)',
                         cursor: 'grab', transition: 'transform 0.2s, box-shadow 0.2s',
                       }}
@@ -187,16 +218,14 @@ const LeadsPage = () => {
                         <span style={{ fontSize: '0.73rem', fontWeight: 600, color: column.color, backgroundColor: column.bg, padding: '0.2rem 0.5rem', borderRadius: '4px' }}>
                           {lead.service_interest || 'General'}
                         </span>
-                        {lead.source === 'AI_AGENT' ? (
+                        {lead.source === 'AI_AGENT' && (
                           <span style={{ fontSize: '0.68rem', fontWeight: 700, color: '#fff', backgroundColor: 'var(--accent-primary)', padding: '0.18rem 0.45rem', borderRadius: '99px', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
                             <Sparkles size={11} /> Agente IA
                           </span>
-                        ) : (
-                          <MoreVertical size={16} color="var(--text-secondary)" />
                         )}
                       </div>
-                      <h4 style={{ fontSize: '1rem', marginBottom: '0.25rem', color: 'var(--text-primary)' }}>{lead.company_name || 'Empresa Sin Nombre'}</h4>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-secondary)', fontSize: '0.85rem', marginBottom: '0.75rem' }}>
+                      <h4 style={{ fontSize: '0.98rem', marginBottom: '0.25rem', color: 'var(--text-primary)' }}>{lead.company_name || 'Empresa Sin Nombre'}</h4>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-secondary)', fontSize: '0.84rem', marginBottom: '0.75rem' }}>
                         <Briefcase size={14} /> {lead.contact_name}
                       </div>
 
@@ -226,7 +255,9 @@ const LeadsPage = () => {
                           >
                             <MessageCircle size={12} /> WA
                           </a>
-                          {lead.priority === 'URGENT' && <span style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: 'var(--danger)' }} title="Prioridad Alta"></span>}
+                          {(lead.priority === 'URGENT' || lead.priority === 'HIGH') && (
+                            <span style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: 'var(--danger)' }} title="Prioridad Alta"></span>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -243,7 +274,6 @@ const LeadsPage = () => {
         </div>
       )}
 
-      {/* Modal Detalles Lead */}
       {selectedLead && (
         <div style={{
           position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,

@@ -1,6 +1,27 @@
 name: dewatering_solutions
 
 services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: dewatering_solutions_postgres
+    environment:
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-Dewatering@2026}
+      POSTGRES_DB: ${DB_NAME:-dewatering_solutions}
+    expose:
+      - "5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ../database/database.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-postgres} -d $${POSTGRES_DB:-dewatering_solutions}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    networks:
+      - dewatering_solutions_network
+
   backend:
     build:
       context: ../backend
@@ -8,11 +29,23 @@ services:
     container_name: dewatering_solutions_backend
     expose:
       - "3000"
+    env_file:
+      - path: ../backend/.env
+        required: false
     environment:
       - PORT=3000
       - NODE_ENV=production
-    env_file:
-      - ../backend/.env
+      - DB_HOST=${DB_HOST:-postgres}
+      - DB_PORT=${DB_PORT:-5432}
+      - DB_USER=${DB_USER:-postgres}
+      - DB_NAME=${DB_NAME:-dewatering_solutions}
+      - DB_SSL=${DB_SSL:-false}
+    volumes:
+      - backend_uploads:/app/uploads
+      - ../database:/database:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
     networks:
       - dewatering_solutions_network
@@ -30,6 +63,10 @@ services:
     restart: unless-stopped
     networks:
       - dewatering_solutions_network
+
+volumes:
+  postgres_data:
+  backend_uploads:
 
 networks:
   dewatering_solutions_network:

@@ -114,23 +114,28 @@ class UserModel {
 
   async delete(id) {
     try {
-      // 1. Desvincular referencias previas para evitar violación de llave foránea
+      // 1. Desvincular referencias previas preservando la integridad de la bitácora de auditoría
       await query(`UPDATE leads SET assigned_to = NULL WHERE assigned_to = $1;`, [id]).catch(() => {});
       await query(`UPDATE quotations SET created_by = NULL WHERE created_by = $1;`, [id]).catch(() => {});
       await query(`UPDATE quotations SET approved_by = NULL WHERE approved_by = $1;`, [id]).catch(() => {});
       await query(`UPDATE projects SET assigned_engineer = NULL WHERE assigned_engineer = $1;`, [id]).catch(() => {});
+      await query(`UPDATE projects SET client_id = NULL WHERE client_id = $1;`, [id]).catch(() => {});
+      await query(`UPDATE documents SET uploaded_by = NULL WHERE uploaded_by = $1;`, [id]).catch(() => {});
       await query(`UPDATE chatbot_conversations SET user_id = NULL WHERE user_id = $1;`, [id]).catch(() => {});
-      await query(`DELETE FROM audit_logs WHERE user_id = $1;`, [id]).catch(() => {});
-      
+      await query(`UPDATE audit_logs SET user_id = NULL WHERE user_id = $1;`, [id]).catch(() => {});
+
       const sql = `DELETE FROM users WHERE id = $1 RETURNING id, email;`;
       const result = await query(sql, [id]);
       if (result.rows && result.rows.length > 0) return result.rows[0];
-      return { id };
-    } catch (err) {
+      return null;
+    } catch (_err) {
       // Fallback de seguridad: marcar como inactivo si tiene dependencias críticas
       const fallbackSql = `UPDATE users SET is_active = false, updated_at = NOW() WHERE id = $1 RETURNING id, email;`;
       const fbResult = await query(fallbackSql, [id]);
-      return fbResult.rows?.[0] || { id };
+      if (fbResult.rows && fbResult.rows.length > 0) {
+        return { ...fbResult.rows[0], deactivatedOnly: true };
+      }
+      return null;
     }
   }
 
@@ -143,7 +148,8 @@ class UserModel {
         COUNT(*) FILTER (WHERE is_active = true)::int as activos,
         COUNT(*) FILTER (WHERE is_active = false)::int as inactivos,
         COUNT(*) FILTER (WHERE role = 'CLIENT')::int as clientes,
-        COUNT(*) FILTER (WHERE role IN ('ADMIN','SUPER_ADMIN'))::int as admins
+        COUNT(*) FILTER (WHERE role = 'OPERATOR')::int as operadores,
+        COUNT(*) FILTER (WHERE role = 'SUPER_ADMIN')::int as admins
       FROM users;
     `;
     const result = await query(sql);

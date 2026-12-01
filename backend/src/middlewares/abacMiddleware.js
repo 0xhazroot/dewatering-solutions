@@ -1,67 +1,58 @@
 /**
- * Middleware ABAC (Attribute-Based Access Control)
- * 
- * Provee funciones reutilizables de verificación de atributos (tienda, campos, premium).
- * Se usa en conjunto con RBAC para lograr control de acceso granular.
+ * Middleware ABAC (Attribute-Based Access Control) — Dewatering Solutions
+ * Complementa RBAC validando aislamiento multi-tenant (B2B minero) y políticas por atributo de campo.
  */
+import userModel from '../models/userModel.js';
 
 /**
- * Obtener el rol de mayor privilegio del usuario
- * Soporta tanto req.user.role (JWT singular) como req.user.roles (array)
- * Prioridad: SUPER_ADMIN > ADMIN > COMMERCIAL > ENGINEER > CLIENT
+ * Aislamiento Multi-Tenant para rol CLIENT:
+ * Adjunta req.clientScope = { userId, email, company } para que los controladores
+ * filtren estrictamente proyectos, cotizaciones y documentos pertenecientes a esa minera.
  */
-export const getPrimaryRole = (user) => {
-  if (!user) return null;
-  const roles = user.roles || (user.role ? [user.role] : []);
-  if (roles.length === 0) return null;
-
-  if (roles.includes('SUPER_ADMIN')) return 'SUPER_ADMIN';
-  if (roles.includes('OPERATOR')) return 'OPERATOR';
-  if (roles.includes('CLIENT')) return 'CLIENT';
-  return roles[0];
-};
-
-/**
- * Verificar si el usuario tiene jurisdicción sobre una tienda (ABAC Geográfico)
- * Admin y Super Admin tienen jurisdicción global.
- */
-export const hasStoreJurisdiction = (user, targetTiendaId) => {
-  if (!user) return false;
-  const role = getPrimaryRole(user);
-  if (role === 'SUPER_ADMIN') return true;
-  return user.tiendaId !== undefined && user.tiendaId === targetTiendaId;
-};
-
-/**
- * Middleware: Bloquear acceso de solo lectura para Clientes o Auditores en áreas restringidas
- */
-export const denyAuditorWrites = (req, res, next) => {
-  const role = getPrimaryRole(req.user);
-  if (role === 'CLIENT' || role === 'AUDITOR') {
-    return res.status(403).json({
-      error: 'ABAC Denegado: Su rol es estrictamente de solo lectura para esta operación.',
-    });
-  }
-  next();
-};
-
-/**
- * Middleware: Restringir campos editables para Roles con privilegios intermedios (Comercial / Ingeniero)
- * @param {string[]} allowedFields - Campos que el rol puede modificar
- */
-export const restrictEmployeeFields = (allowedFields) => {
-  return (req, res, next) => {
-    const role = getPrimaryRole(req.user);
-    // Solo aplica la restricción a roles de empleado (Operador es el único empleado interno con restricciones)
-    if (role !== 'OPERATOR') return next();
-
-    const attemptedFields = Object.keys(req.body);
-    const forbidden = attemptedFields.filter((f) => !allowedFields.includes(f));
-    if (forbidden.length > 0) {
-      return res.status(403).json({
-        error: `ABAC Denegado: Su rol de empleado (${role}) solo puede actualizar los campos [${allowedFields.join(', ')}]. Campos bloqueados: [${forbidden.join(', ')}]`,
-      });
+export const enforceClientIsolation = async (req, res, next) => {
+  try {
+    if (!req.user) {
+      return res.status(401).json({ error: 'Usuario no autenticado para evaluación ABAC.' });
     }
+
+    if (req.user.role === 'CLIENT') {
+      const dbUser = await userModel.findById(req.user.userId);
+      req.clientScope = {
+        userId: req.user.userId,
+        email: (dbUser?.email || req.user.email || '').toLowerCase(),
+        company: dbUser?.company || null
+      };
+    }
+
+    next();
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Restringe qué atributos del payload puede mutar un OPERATOR frente a un SUPER_ADMIN.
+ */
+export const enforceAttributePolicy = (restrictedFieldsForOperator = []) => {
+  return (req, res, next) => {
+    if (!req.user) {
+      return res.status(401).json({ error: 'Usuario no autenticado.' });
+    }
+
+    if (req.user.role === 'SUPER_ADMIN') {
+      return next();
+    }
+
+    if (req.user.role === 'OPERATOR' && req.body && typeof req.body === 'object') {
+      for (const field of restrictedFieldsForOperator) {
+        if (req.body[field] !== undefined) {
+          return res.status(403).json({
+            error: `Política ABAC: El rol OPERATOR no está autorizado para modificar el atributo '${field}'.`
+          });
+        }
+      }
+    }
+
     next();
   };
 };

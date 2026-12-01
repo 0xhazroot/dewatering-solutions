@@ -12,8 +12,8 @@ router.get('/slug/:slug', prodCtrl.getBySlug);
 router.get('/:id', prodCtrl.getById);
 
 // Rutas protegidas
-router.post('/', requireAuth, requireRole(['SUPER_ADMIN', 'ADMIN', 'OPERATOR']), prodCtrl.create);
-router.put('/:id', requireAuth, requireRole(['SUPER_ADMIN', 'ADMIN', 'OPERATOR']), prodCtrl.update);
-router.delete('/:id', requireAuth, requireRole(['SUPER_ADMIN', 'ADMIN']), prodCtrl.remove);
+router.post('/', requireAuth, requireRole(['SUPER_ADMIN', 'OPERATOR']), prodCtrl.create);
+router.put('/:id', requireAuth, requireRole(['SUPER_ADMIN', 'OPERATOR']), prodCtrl.update);
+router.delete('/:id', requireAuth, requireRole(['SUPER_ADMIN']), prodCtrl.remove);
 
 export default router;

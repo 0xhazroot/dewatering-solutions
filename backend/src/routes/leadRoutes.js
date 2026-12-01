@@ -11,11 +11,11 @@ router.post('/public', leadCtrl.create);
 // Rutas protegidas
 router.use(requireAuth);
 
-router.get('/', requireRole(['SUPER_ADMIN', 'ADMIN', 'OPERATOR', 'COMMERCIAL']), leadCtrl.getAll);
-router.get('/stats', requireRole(['SUPER_ADMIN', 'ADMIN', 'OPERATOR', 'COMMERCIAL']), leadCtrl.getStats);
-router.get('/:id', requireRole(['SUPER_ADMIN', 'ADMIN', 'OPERATOR', 'COMMERCIAL']), leadCtrl.getById);
-router.post('/', requireRole(['SUPER_ADMIN', 'ADMIN', 'OPERATOR', 'COMMERCIAL']), leadCtrl.create);
-router.put('/:id', requireRole(['SUPER_ADMIN', 'ADMIN', 'OPERATOR', 'COMMERCIAL']), leadCtrl.update);
-router.delete('/:id', requireRole(['SUPER_ADMIN', 'ADMIN']), leadCtrl.remove);
+router.get('/', requireRole(['SUPER_ADMIN', 'OPERATOR']), leadCtrl.getAll);
+router.get('/stats', requireRole(['SUPER_ADMIN', 'OPERATOR']), leadCtrl.getStats);
+router.get('/:id', requireRole(['SUPER_ADMIN', 'OPERATOR']), leadCtrl.getById);
+router.post('/', requireRole(['SUPER_ADMIN', 'OPERATOR']), leadCtrl.create);
+router.put('/:id', requireRole(['SUPER_ADMIN', 'OPERATOR']), leadCtrl.update);
+router.delete('/:id', requireRole(['SUPER_ADMIN']), leadCtrl.remove);
 
 export default router;

@@ -1,56 +1,75 @@
-import React from 'react';
-import { Package, Cog, Box, Database, ArrowRight } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Package, Cog, ArrowRight, ShieldCheck } from 'lucide-react';
+import api from '../../services/api.js';
+
+function resolveEquipImg(p) {
+  if (Array.isArray(p.image_urls) && p.image_urls.length > 0) return p.image_urls[0];
+  const cat = (p.category || '').toLowerCase();
+  if (cat.includes('filtro')) return '/images/filtro-prensa.webp';
+  if (cat.includes('espesador')) return '/images/espesador-roytec.webp';
+  if (cat.includes('bomba')) return '/images/bomba-pemo.webp';
+  return '/images/centrifuga.webp';
+}
+
+const MARCAS = [
+  {
+    nombre: 'Fraccaroli & Balzan',
+    pais: 'Italia',
+    especialidad: 'Filtros Prensa Automatizados',
+    descripcion: 'Equipos full automatizados con monitoreo remoto y más de 3,000 instalaciones en el mundo para tratamiento de relaves y concentrados.',
+    productos: ['Filtros Prensa FPA-1500 / FPM-800', 'Plantas de Clarificación de Agua'],
+    img: '/images/filtro-prensa.webp'
+  },
+  {
+    nombre: 'ROYTEC Global',
+    pais: 'Sudáfrica',
+    especialidad: 'Espesadores High-Rate y Paste',
+    descripcion: 'Especialistas en separación sólido-líquido de alto tonelaje con sistemas de auto-dilución feedwell.',
+    productos: ['Espesadores de Alta Tasa EAC-20', 'Espesadores de Pasta', 'Clarificadores Pinned-Bed'],
+    img: '/images/espesador-roytec.webp'
+  },
+  {
+    nombre: 'Bombas PEMO',
+    pais: 'Italia',
+    especialidad: 'Bombeo de Pulpas Abrasivas',
+    descripcion: 'Bombas centrífugas antiabrasivas con succión lateral diseñadas para alimentación de filtros prensa hasta 20 bar.',
+    productos: ['Series Horizontales BA-200', 'Bombas Verticales y Sumergibles', 'Revestimiento Alto Cromo / Caucho'],
+    img: '/images/bomba-pemo.webp'
+  },
+  {
+    nombre: 'Solids Control',
+    pais: 'Italia / Global',
+    especialidad: 'Centrífugas Decanter y Pusher',
+    descripcion: 'Deshidratación centrífuga continua hasta 3,000 G para lodos ultrafinos, litio y procesos hidrometalúrgicos.',
+    productos: ['Decanter Centrífugo DC-450', 'Centrífugas Pusher'],
+    img: '/images/centrifuga.webp'
+  }
+];
+
+const REPUESTOS = [
+  { nombre: 'Placas Filtrantes PPH', desc: 'Placas de cámara y membrana certificadas para operación continua hasta 16 bar.' },
+  { nombre: 'Telas y Lonas Monofilamento', desc: 'Selección de permeabilidad CFM en polipropileno, poliéster y poliamida.' },
+  { nombre: 'Overhaul Hidráulico y PLC', desc: 'Reacondicionamiento integral con pruebas hidrostáticas y Dossier ISO 9001.' },
+  { nombre: 'Fabricación Metalmecánica', desc: 'Mecanizado y suministro de repuestos críticos bajo plano.' }
+];
 
 const ProductosPage = () => {
-  const marcas = [
-    {
-      nombre: 'Fraccaroli & Balzan',
-      pais: 'Italia',
-      especialidad: 'Filtros Prensa Automatizados',
-      descripcion: 'Equipos full automatizados con opción a monitoreo remoto. Experiencia respaldada por más de 3000 instalaciones alrededor del mundo para tratamiento de lodos y concentrados.',
-      productos: ['Filtros Prensa', 'Plantas de Tratamiento de Lodos'],
-      img: '/images/filtro-prensa.webp'
-    },
-    {
-      nombre: 'ROYTEC Global',
-      pais: 'Sudáfrica',
-      especialidad: 'Espesadores y Circuitos',
-      descripcion: 'Especialistas en separación sólido-líquido y soluciones de espesamiento para la minería de alto rendimiento.',
-      productos: ['Espesadores de Alta Tasa', 'Espesadores de Pasta', 'Circuitos CCD', 'Clarificadores', 'Filtros Banda de Vacío'],
-      img: '/images/espesador-roytec.webp'
-    },
-    {
-      nombre: 'Bombas PEMO',
-      pais: 'Italia',
-      especialidad: 'Bombas para Transferencia de Lodos',
-      descripcion: 'Bombas centrífugas diseñadas para las condiciones más abrasivas. Destacan por su diseño de succión lateral que aumenta drásticamente la vida útil del sello.',
-      productos: ['Series Horizontales AO/AB', 'Bombas Verticales', 'Bombas Sumergibles', 'Alimentación a Filtros Prensa'],
-      img: '/images/bomba-pemo.webp'
-    },
-    {
-      nombre: 'Solids Control',
-      pais: 'Global',
-      especialidad: 'Centrífugas Industriales',
-      descripcion: 'Soluciones de separación mediante fuerza centrífuga para procesos metalúrgicos y químicos de alta exigencia.',
-      productos: ['Centrífugas tipo "Pusher"', 'Equipos de separación dinámica'],
-      img: '/images/centrifuga.webp'
-    }
-  ];
+  const [catalogProducts, setCatalogProducts] = useState([]);
 
-  const repuestos = [
-    { nombre: 'Placas para Filtros Prensa', desc: 'Fabricación y suministro con certificado de calidad.' },
-    { nombre: 'Lonas y Medios Filtrantes', desc: 'Selección de lona óptima según prueba en equipo MONOFASE.' },
-    { nombre: 'Reparación de Placas', desc: 'Reparación y reacondicionamiento de placas filtrantes dañadas.' },
-    { nombre: 'Fabricación de Repuestos', desc: 'Mecanizado y fabricación de piezas bajo plano.' }
-  ];
+  useEffect(() => {
+    let active = true;
+    api.get('/products')
+      .then(res => { if (active) setCatalogProducts(res.data?.products || []); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column' }}>
-      
-      {/* HERO SECTION */}
       <section style={{
         backgroundColor: 'var(--bg-secondary)',
-        padding: '6rem 5% 4rem',
+        padding: '5.5rem 5% 4rem',
         textAlign: 'center',
         borderBottom: '1px solid var(--border-color)'
       }}>
@@ -58,73 +77,108 @@ const ProductosPage = () => {
           <div style={{ width: 60, height: 60, borderRadius: '15px', background: 'var(--accent-gradient)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.5rem', color: 'white' }}>
             <Package size={30} />
           </div>
-          <h1 style={{ fontSize: '3rem', fontWeight: 800, marginBottom: '1.5rem', color: 'var(--text-primary)', letterSpacing: '-0.5px' }}>
-            Productos y Equipos Representados
+          <h1 style={{ fontSize: 'clamp(2.2rem, 4vw, 3rem)', fontWeight: 800, marginBottom: '1.2rem', color: 'var(--text-primary)' }}>
+            Catálogo de Equipos y Marcas Representadas
           </h1>
-          <p style={{ fontSize: '1.15rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-            Representamos a las marcas líderes mundiales en tecnología de separación sólido-líquido, bombeo de lodos y componentes industriales.
+          <p style={{ fontSize: '1.1rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+            Tecnología europea y sudafricana de alto rendimiento para filtración a presión, espesamiento y bombeo de pulpas abrasivas.
           </p>
         </div>
       </section>
 
-      {/* MARCAS PRINCIPALES */}
-      <section style={{ padding: '5rem 5%', backgroundColor: 'var(--bg-primary)' }}>
-        <div style={{ maxWidth: '1200px', margin: '0 auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(350px, 1fr))', gap: '3rem' }}>
-          
-          {marcas.map((marca, i) => (
-            <div key={i} className="card hover-float" style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-              <div style={{ height: '220px', backgroundColor: 'var(--border-color)', position: 'relative' }}>
-                <img 
-                  src={marca.img} 
-                  alt={marca.nombre} 
-                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                />
-                <span style={{ position: 'absolute', top: '15px', right: '15px', fontSize: '0.8rem', fontWeight: 600, backgroundColor: 'rgba(255,255,255,0.9)', padding: '0.4rem 1rem', borderRadius: '20px', color: 'var(--text-primary)', boxShadow: '0 4px 10px rgba(0,0,0,0.1)' }}>
-                  {marca.pais}
-                </span>
+      {catalogProducts.length > 0 && (
+        <section style={{ padding: '4.5rem 5% 2rem', backgroundColor: 'var(--bg-primary)' }}>
+          <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem', flexWrap: 'wrap', gap: '1rem' }}>
+              <div>
+                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--accent-primary)', textTransform: 'uppercase', letterSpacing: 1 }}>Stock & Suministro Directo</span>
+                <h2 style={{ fontSize: '2rem', fontWeight: 800, marginTop: '0.3rem' }}>Modelos Disponibles en Catálogo</h2>
               </div>
-              <div style={{ padding: '2.5rem', display: 'flex', flexDirection: 'column', flex: 1 }}>
-                <h2 style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 0.5rem 0' }}>{marca.nombre}</h2>
-                <h3 style={{ fontSize: '1.1rem', color: 'var(--accent-primary)', marginBottom: '1rem' }}>{marca.especialidad}</h3>
-                <p style={{ color: 'var(--text-secondary)', lineHeight: 1.6, marginBottom: '2rem', flex: 1 }}>{marca.descripcion}</p>
-                
-                <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '1.5rem' }}>
-                  <h4 style={{ fontSize: '0.9rem', color: 'var(--text-primary)', fontWeight: 700, marginBottom: '1rem' }}>Equipos Destacados:</h4>
-                  <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                    {marca.productos.map((prod, j) => (
-                      <li key={j} style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
-                        <ArrowRight size={14} color="var(--accent-primary)" /> {prod}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
+              <Link to="/contacto" className="btn btn-primary">Cotizar Equipo <ArrowRight size={16} /></Link>
             </div>
-          ))}
-
-        </div>
-      </section>
-
-      {/* REPUESTOS Y POST VENTA */}
-      <section style={{ padding: '5rem 5%', backgroundColor: 'var(--bg-secondary)', borderTop: '1px solid var(--border-color)' }}>
-        <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
-          <div style={{ textAlign: 'center', marginBottom: '4rem' }}>
-            <h2 style={{ fontSize: '2.5rem', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '1rem' }}>Servicios de Post-Venta y Repuestos</h2>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '1.1rem', maxWidth: '600px', margin: '0 auto' }}>Suministro de consumibles y reacondicionamiento de equipos.</p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(330px, 1fr))', gap: '1.75rem' }}>
+              {catalogProducts.map(prod => {
+                const specs = typeof prod.specifications === 'string' ? JSON.parse(prod.specifications || '{}') : (prod.specifications || {});
+                return (
+                  <div key={prod.id} className="card hover-float" style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                    <div style={{ height: 185, position: 'relative' }}>
+                      <img src={resolveEquipImg(prod)} alt={prod.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      <span style={{ position: 'absolute', top: 12, right: 12, background: 'rgba(15,23,42,0.85)', color: 'white', padding: '0.25rem 0.75rem', borderRadius: 99, fontSize: '0.75rem', fontWeight: 600 }}>
+                        <ShieldCheck size={12} style={{ display: 'inline', marginRight: 4 }} /> {prod.origin || 'Importado'}
+                      </span>
+                    </div>
+                    <div style={{ padding: '1.5rem', flex: 1, display: 'flex', flexDirection: 'column' }}>
+                      <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--accent-primary)' }}>{prod.category}</span>
+                      <h3 style={{ fontSize: '1.15rem', margin: '0.35rem 0 0.65rem' }}>{prod.name}</h3>
+                      <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', lineHeight: 1.55, flex: 1, marginBottom: '1rem' }}>{prod.short_description}</p>
+                      {Object.keys(specs).length > 0 && (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', paddingTop: '0.85rem', borderTop: '1px solid var(--border-color)' }}>
+                          {Object.entries(specs).map(([k, v]) => (
+                            <span key={k} style={{ fontSize: '0.74rem', backgroundColor: 'var(--bg-primary)', padding: '0.2rem 0.55rem', borderRadius: 6, color: 'var(--text-primary)', fontWeight: 600 }}>
+                              {k.replace(/_/g, ' ')}: {v}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
+        </section>
+      )}
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '2rem' }}>
-            {repuestos.map((rep, i) => (
-              <div key={i} style={{ padding: '2rem', backgroundColor: 'var(--bg-primary)', borderRadius: '15px', border: '1px solid var(--border-color)' }}>
-                <Cog size={30} color="var(--accent-primary)" style={{ marginBottom: '1rem' }} />
-                <h3 style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '0.5rem' }}>{rep.nombre}</h3>
-                <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.5 }}>{rep.desc}</p>
+      <section style={{ padding: '4.5rem 5%', backgroundColor: 'var(--bg-primary)' }}>
+        <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
+          <h2 style={{ fontSize: '2rem', fontWeight: 800, marginBottom: '2rem', textAlign: 'center' }}>Alianzas Tecnológicas Internacionales</h2>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '2.5rem' }}>
+            {MARCAS.map((marca) => (
+              <div key={marca.nombre} className="card hover-float" style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                <div style={{ height: '210px', backgroundColor: 'var(--border-color)', position: 'relative' }}>
+                  <img src={marca.img} alt={marca.nombre} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  <span style={{ position: 'absolute', top: '15px', right: '15px', fontSize: '0.8rem', fontWeight: 600, backgroundColor: 'rgba(255,255,255,0.92)', padding: '0.35rem 0.9rem', borderRadius: '20px', color: 'var(--text-primary)' }}>
+                    {marca.pais}
+                  </span>
+                </div>
+                <div style={{ padding: '2rem', display: 'flex', flexDirection: 'column', flex: 1 }}>
+                  <h3 style={{ fontSize: '1.55rem', fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 0.35rem 0' }}>{marca.nombre}</h3>
+                  <h4 style={{ fontSize: '1rem', color: 'var(--accent-primary)', marginBottom: '0.9rem' }}>{marca.especialidad}</h4>
+                  <p style={{ color: 'var(--text-secondary)', lineHeight: 1.6, marginBottom: '1.5rem', flex: 1 }}>{marca.descripcion}</p>
+                  <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '1.25rem' }}>
+                    <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                      {marca.productos.map((prod) => (
+                        <li key={prod} style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
+                          <ArrowRight size={14} color="var(--accent-primary)" /> {prod}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
               </div>
             ))}
           </div>
         </div>
       </section>
 
+      <section style={{ padding: '5rem 5%', backgroundColor: 'var(--bg-secondary)', borderTop: '1px solid var(--border-color)' }}>
+        <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
+          <div style={{ textAlign: 'center', marginBottom: '3.5rem' }}>
+            <h2 style={{ fontSize: '2.3rem', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '0.8rem' }}>Post-Venta, Telas y Repuestos Certificados</h2>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', maxWidth: '620px', margin: '0 auto' }}>Stock permanente de consumibles y rehabilitación integral con garantía de fábrica.</p>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '1.75rem' }}>
+            {REPUESTOS.map((rep) => (
+              <div key={rep.nombre} style={{ padding: '2rem', backgroundColor: 'var(--bg-primary)', borderRadius: '15px', border: '1px solid var(--border-color)' }}>
+                <Cog size={30} color="var(--accent-primary)" style={{ marginBottom: '1rem' }} />
+                <h3 style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '0.5rem' }}>{rep.nombre}</h3>
+                <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.5 }}>{rep.desc}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
     </div>
   );
 };
