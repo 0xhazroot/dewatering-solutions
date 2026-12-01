@@ -23,6 +23,7 @@ router.get('/', requireRole(['SUPER_ADMIN', 'OPERATOR', 'CLIENT']), docCtrl.getA
 router.get('/:id', requireRole(['SUPER_ADMIN', 'OPERATOR', 'CLIENT']), docCtrl.getById);
 router.post('/', requireRole(['SUPER_ADMIN', 'OPERATOR']), docCtrl.create);
 router.post('/upload', requireRole(['SUPER_ADMIN', 'OPERATOR']), upload.single('file'), docCtrl.uploadDocumentFile);
+router.get('/:id/download', requireRole(['SUPER_ADMIN', 'OPERATOR', 'CLIENT']), docCtrl.download);
 router.post('/:id/download', requireRole(['SUPER_ADMIN', 'OPERATOR', 'CLIENT']), docCtrl.download);
 router.put('/:id', requireRole(['SUPER_ADMIN', 'OPERATOR']), docCtrl.update);
 router.delete('/:id', requireRole(['SUPER_ADMIN']), docCtrl.remove);

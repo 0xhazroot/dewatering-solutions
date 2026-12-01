@@ -62,7 +62,8 @@ async function computeVector768(text) {
 
 export const trainAI = async (req, res) => {
   try {
-    const { sourceName, textContent } = req.body;
+    const sourceName = req.body.sourceName || req.body.title;
+    const textContent = req.body.textContent || req.body.content;
     const userId = req.user?.userId || req.user?.id || null;
 
     if (!sourceName || !textContent || String(textContent).trim().length < 10) {
