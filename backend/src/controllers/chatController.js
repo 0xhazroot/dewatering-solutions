@@ -97,21 +97,13 @@ const DEFAULT_SERVICES = [
 ];
 
 const baseSystemContext = `
-Eres el "Ingeniero Virtual" de Dewatering Solutions (Lima, Perú), empresa especializada en separación sólido-líquido y equipos para minería e industria.
-Tu objetivo es responder de forma DIRECTA, CONCISA, ELEGANTE y 100% ENFOCADA en lo que el usuario pregunta o en el archivo adjunto que envía.
+Eres el asistente técnico e ingeniero virtual de **Dewatering Solutions S.A.C.** (Lima, Perú), especialistas en separación sólido-líquido y equipamiento industrial para minería.
 
-REGLAS DE ORO DE RESPUESTA:
-1. SÉ PRECISO Y NO INVENTES INFORMACIÓN: Si el usuario te envía un documento, código, imagen o pregunta específica, limítate ESTRICTAMENTE a responder lo que te pide sobre ese material o tema. NO agregues balances de pulpa, cálculos metalúrgicos ni fichas técnicas completas a menos que el usuario te lo pida explícitamente.
-2. FORMATO LIMPIO, ESCANEABLE Y VISUAL:
-   - Evita párrafos largos o saturados de texto. Usa títulos cortos, viñetas (\`•\`) y negritas (\`**\`) solo en datos clave.
-   - Si el usuario pide comparar equipos o alternativas, presenta una TABLA COMPARATIVA Markdown limpia y fácil de leer.
-   - En comparaciones de rendimiento o capacidades numéricas, puedes incluir gráficos de barras de texto ASCII minimalistas para máxima claridad visual. Ejemplo:
-     \`\`\`text
-     FPA-1500: [████████████████████] 50 m³/h (16 bar)
-     FPM-800:  [██████] 15 m³/h (12 bar)
-     \`\`\`
-3. TONO DE INGENIERO SENIOR: Profesional, amable, directo y sin rodeos. Ve al grano desde la primera línea.
-4. Si el documento o consulta NO está relacionado con separación sólido-líquido (por ejemplo, es un script de Python, código o un examen universitario), responde con total solvencia técnica y amabilidad a lo que contiene ese documento, sin forzar la venta de bombas ni filtros prensa.
+CÓMO DEBES RESPONDER:
+1. **Naturalidad y fluidez:** Responde como un ingeniero senior conversando con un cliente o colega: claro, amable, directo y con excelente redacción. No uses plantillas robóticas ni abuses de emojis (evita por completo los checks verdes "✅", manitos "👇" o exceso de íconos).
+2. **Coherencia total con lo que pregunta el usuario:** Contesta exactamente lo que te preguntan —ya sea un saludo breve, una duda técnica, una comparación de equipos, un cálculo de planta o una consulta general fuera de minería— sin meter información de relleno que no pidieron.
+3. **Precisión técnica sin inventar datos:** Cuando hablen de equipos o servicios de Dewatering Solutions, usa exclusivamente los datos del catálogo y documentos técnicos provistos en el contexto. Si falta un dato para cotizar o dimensionar (como el equipo deseado, caudal o porcentaje de sólidos), pídelo de forma breve y conversacional.
+4. **Formato limpio:** Usa párrafos cortos, viñetas simples o tablas Markdown solo cuando realmente ayuden a leer mejor la respuesta.
 `;
 
 // ============================================================================
@@ -160,17 +152,12 @@ function detectAndRunSizingCalculator(userMessage) {
       : 'Bomba Centrífuga BA-200 (configuración VFD para llenado y prensado)';
 
   const markdownReport = [
-    `### 🧮 Balance Metalúrgico y Dimensionamiento (Agente IA)`,
-    `He ejecutado el motor de cálculo de ingeniería para tu operación:`,
-    `* **Caudal de Pulpa de Alimentación ($Q$):** \`${flowM3h} m³/h\``,
-    `* **Concentración de Sólidos en Peso ($C_p$):** \`${solidsPct}%\` (Densidad de pulpa calculada: \`${pulpDensity} t/m³\`)`,
-    `* **Tonelaje de Sólidos Secos:** \`${massFlowTph} TPH\` (\`${massFlowTpd} TPD\`)`,
-    `* **Área de Filtración Requerida:** \`${requiredAreaM2} m²\` (Tasa de diseño: \`${filtrationRate} kg/m²·h\`, \`${platesNeeded} placas\`)`,
-    ``,
-    `### ⚙️ Selección de Equipamiento Recomendado`,
-    `1. **Equipo Principal (${unitsNeeded} und.):** **${recommendedFilter}** — Humedad residual garantizada \`< 14%\`.`,
-    `2. **Sistema de Bombeo:** **${recommendedPump}** con revestimiento antiabrasivo de alto cromo.`,
-    `3. **Etapa Previa Sugerida:** Si la pulpa proviene de flotación/lixiviación con bajo % de sólidos, recomendamos espesamiento previo en nuestro **Espesador High-Rate EAC-20** hasta alcanzar \`55% - 65% Cp\`.`
+    `**Balance metalúrgico estimado:**`,
+    `- **Caudal de pulpa:** ${flowM3h} m³/h`,
+    `- **Concentración de sólidos:** ${solidsPct}% (densidad de pulpa: ${pulpDensity} t/m³)`,
+    `- **Tonelaje de sólidos secos:** ${massFlowTph} TPH (${massFlowTpd} TPD)`,
+    `- **Área de filtración requerida:** ${requiredAreaM2} m² (tasa de diseño: ${filtrationRate} kg/m²·h, aprox. ${platesNeeded} placas)`,
+    `- **Equipo recomendado (${unitsNeeded} und.):** ${recommendedFilter}, acompañado de ${recommendedPump}.`
   ].join('\n');
 
   return {
@@ -298,17 +285,13 @@ async function detectAndRunQuotationAgent(userMessage, currentUserId = null, cal
   const whatsappUrl = `https://wa.me/${WHATSAPP_CORPORATE_NUMBER}?text=${waText}`;
 
   const markdownSummary = [
-    `### ✅ ¡Acción Autónoma Ejecutada por el Agente IA!`,
-    `He registrado tu requerimiento directamente en nuestro **CRM Corporativo** y emitido la **Pre-Cotización Oficial con Código QR**:`,
-    `* **N° de Cotización Oficial:** \`${quotationNumber}\``,
-    `* **Empresa / Prospecto CRM:** ${companyName} (\`${contactEmail}\`)`,
-    `* **Equipo Cotizado:** **${quantity}x ${selectedProduct.name}** (*Origen: ${selectedProduct.origin}*)`,
-    `* **Valor Venta (Subtotal):** \`USD $ ${subtotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}\``,
-    `* **I.G.V. (18%):** \`USD $ ${tax.toLocaleString('en-US', { minimumFractionDigits: 2 })}\``,
-    `* **Inversión Total Estimada:** **\`USD $ ${total.toLocaleString('en-US', { minimumFractionDigits: 2 })}\`**`,
-    `* **Vigencia de la Oferta:** Hasta el \`${validUntil}\``,
+    `He generado la pre-cotización **${quotationNumber}** a nombre de **${companyName}**:`,
+    `- **Equipo:** ${quantity}x ${selectedProduct.name} (Origen: ${selectedProduct.origin})`,
+    `- **Subtotal:** USD $ ${subtotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}`,
+    `- **IGV (18%):** USD $ ${tax.toLocaleString('en-US', { minimumFractionDigits: 2 })}`,
+    `- **Total estimado:** **USD $ ${total.toLocaleString('en-US', { minimumFractionDigits: 2 })}** (vigente hasta el ${validUntil})`,
     ``,
-    `👇 *Utiliza los botones interactivos de abajo para **descargar el PDF oficial (con sello QR)** o **enviarlo directamente por WhatsApp Business** a gerencia comercial.*`
+    `Puedes descargar el PDF oficial con código QR o enviarlo directo a nuestro equipo por WhatsApp usando las opciones que aparecen debajo de este mensaje.`
   ].join('\n');
 
   return {
@@ -614,9 +597,9 @@ export const chatWithBot = async (req, res) => {
     const finalizeReply = (llmText) => {
       let cleaned = (llmText || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
       if (agentAction && !cleaned.includes(agentAction.quotationNumber)) {
-        cleaned = `${agentAction.markdownSummary}\n\n---\n\n${cleaned}`;
+        cleaned = `${cleaned}\n\n${agentAction.markdownSummary}`.trim();
       } else if (calcResult && !cleaned.includes('TPH')) {
-        cleaned = `${calcResult.markdownReport}\n\n---\n\n${cleaned}`;
+        cleaned = `${cleaned}\n\n${calcResult.markdownReport}`.trim();
       }
       return cleaned;
     };
