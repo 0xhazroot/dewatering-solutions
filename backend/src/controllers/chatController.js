@@ -190,7 +190,7 @@ function detectAndRunSizingCalculator(userMessage) {
 // ============================================================================
 // HERRAMIENTA AUTÓNOMA #2: FUNCTION CALLING (CREACIÓN DE LEAD + COTIZACIÓN PDF)
 // ============================================================================
-async function detectAndRunQuotationAgent(userMessage, currentUserId = null) {
+async function detectAndRunQuotationAgent(userMessage, currentUserId = null, calcResult = null) {
   const msg = userMessage.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
   if (msg.includes('no quiero cotiza') || msg.includes('sin cotiza')) return null;
@@ -205,14 +205,15 @@ async function detectAndRunQuotationAgent(userMessage, currentUserId = null) {
 
   if (!hasQuoteIntent) return null;
 
-  let selectedProduct = DEFAULT_PRODUCTS[0];
+  let selectedProduct = null;
   for (const prod of DEFAULT_PRODUCTS) {
     const normName = prod.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     const codeMatch = normName.match(/[a-z]{2,3}-\d+/);
     if (
       (codeMatch && msg.includes(codeMatch[0])) ||
       (msg.includes('manual') && normName.includes('manual')) ||
-      (msg.includes('centrifuga') && normName.includes('ba-200')) ||
+      (msg.includes('filtro prensa') && normName.includes('fpa-1500')) ||
+      ((msg.includes('centrifuga') || msg.includes('bomba de alimentacion')) && normName.includes('ba-200')) ||
       (msg.includes('diafragma') && normName.includes('bd-100')) ||
       (msg.includes('espesador') && normName.includes('eac-20')) ||
       (msg.includes('decanter') && normName.includes('dc-450'))
@@ -221,6 +222,17 @@ async function detectAndRunQuotationAgent(userMessage, currentUserId = null) {
       break;
     }
   }
+
+  // Si ejecutó el dimensionamiento metalúrgico (caudal + % sólidos), seleccionar el equipo recomendado
+  if (!selectedProduct && calcResult?.recommendedFilter) {
+    selectedProduct = DEFAULT_PRODUCTS.find(p =>
+      calcResult.recommendedFilter.includes(p.name.split(' ').pop())
+    ) || DEFAULT_PRODUCTS[0];
+  }
+
+  // Si el usuario no especificó ningún equipo del catálogo ni parámetros de proceso,
+  // no emitir cotización arbitraria: dejar que el Ingeniero Virtual pregunte qué equipo requiere.
+  if (!selectedProduct) return null;
 
   const emailMatch = userMessage.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
   const phoneMatch = userMessage.match(/(?:\+?51)?\s*9\d{2}[\s-]?\d{3}[\s-]?\d{3}/);
@@ -549,7 +561,7 @@ export const chatWithBot = async (req, res) => {
 
     // 1. Ejecutar herramientas autónomas sobre el mensaje explícito del usuario
     const calcResult = detectAndRunSizingCalculator(message || '');
-    const agentAction = await detectAndRunQuotationAgent(message || '', currentUserId);
+    const agentAction = await detectAndRunQuotationAgent(message || '', currentUserId, calcResult);
 
     // 2. Recuperar contexto RAG y Catálogo según la consulta
     const queryForKnowledge = message && message.trim() ? message : (attachment ? 'resumen documento técnico' : '');
@@ -567,7 +579,12 @@ export const chatWithBot = async (req, res) => {
       sections.push(`=== ARCHIVO ADJUNTO DEL USUARIO (DOCUMENTO/FOTO) ===\n${attachmentSummary}`);
     }
     if (agentAction) {
-      sections.push(`=== ACCIÓN TRANSACCIONAL EJECUTADA EN CRM ===\n${agentAction.markdownSummary}`);
+      sections.push(
+        `=== ACCIÓN TRANSACCIONAL YA EJECUTADA EN CRM ===\n` +
+        `INSTRUCCIÓN OBLIGATORIA: La pre-cotización ${agentAction.quotationNumber} YA fue emitida y registrada en la base de datos. ` +
+        `NO digas que necesitas más datos para generarla ni prometas prepararla después; confirma al cliente los detalles técnicos del equipo cotizado y recuérdale usar los botones inferiores para descargar su PDF con QR o contactar por WhatsApp.\n\n` +
+        agentAction.markdownSummary
+      );
     }
     if (calcResult) {
       sections.push(`=== CÁLCULO METALÚRGICO EJECUTADO ===\n${calcResult.markdownReport}`);
