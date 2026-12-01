@@ -4,8 +4,18 @@ output "public_ip" {
 }
 
 output "application_url" {
-  description = "URL principal de la plataforma en AWS"
+  description = "URL HTTP directa de la instancia EC2"
   value       = "http://${aws_instance.dewatering_server.public_ip}"
+}
+
+output "https_url" {
+  description = "URL HTTPS segura con certificado SSL/TLS de Amazon CloudFront"
+  value       = "https://${aws_cloudfront_distribution.cdn.domain_name}"
+}
+
+output "https_api_health_url" {
+  description = "URL HTTPS de verificación de salud de la API"
+  value       = "https://${aws_cloudfront_distribution.cdn.domain_name}/api/health"
 }
 
 output "api_health_url" {

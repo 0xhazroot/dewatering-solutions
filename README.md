@@ -26,8 +26,8 @@
 
 La plataforma se encuentra actualmente desplegada y operativa en la nube de **Amazon Web Services (AWS)**:
 
-* **URL Pública en Producción**: [http://13.222.164.169](http://13.222.164.169)
-* **Instancia AWS**: Amazon EC2 `t3.small` (Ubuntu 24.04 LTS) — Región `us-east-1`
+* **URL Segura HTTPS (CloudFront CDN + SSL/TLS):** [https://dwnso0kcqushh.cloudfront.net](https://dwnso0kcqushh.cloudfront.net)
+* **IP Pública EC2:** `13.222.164.169` (`t3.small`, Ubuntu 24.04 LTS) — Región `us-east-1`
 * **Almacenamiento Cloud**: Bucket privado Amazon S3 (`AES-256` + `IAM Instance Profile` + `Presigned URLs`)
 * **Orquestación**: Docker Compose (`Nginx Alpine` + `Node.js 22 Express 5` + `PostgreSQL 16 pgvector`)
 * **Aprovisionamiento**: Infraestructura como Código (IaC) automatizada con **Terraform**
