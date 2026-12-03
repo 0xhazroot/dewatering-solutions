@@ -56,19 +56,21 @@ const ServiciosPage = () => {
   return (
     <div style={{ display: 'flex', flexDirection: 'column' }}>
       <section style={{
-        backgroundColor: 'var(--bg-secondary)',
-        padding: '5.5rem 5% 4rem',
+        background: 'linear-gradient(rgba(10, 22, 40, 0.78), rgba(10, 22, 40, 0.9)), url("/images/laboratorio.webp")',
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+        padding: '6rem 5%',
         textAlign: 'center',
-        borderBottom: '1px solid var(--border-color)'
+        color: 'white'
       }}>
         <div style={{ maxWidth: '900px', margin: '0 auto' }}>
-          <div style={{ width: 60, height: 60, borderRadius: '15px', background: 'var(--accent-gradient)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.5rem', color: 'white' }}>
+          <div style={{ width: 60, height: 60, borderRadius: '15px', background: 'rgba(59, 130, 246, 0.25)', border: '1px solid rgba(255,255,255,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.5rem', color: 'white' }}>
             <Settings size={30} />
           </div>
-          <h1 style={{ fontSize: 'clamp(2.2rem, 4vw, 3rem)', fontWeight: 800, marginBottom: '1.2rem', color: 'var(--text-primary)' }}>
+          <h1 style={{ fontSize: 'clamp(2.2rem, 4vw, 3.3rem)', fontWeight: 800, marginBottom: '1.2rem', color: 'white', letterSpacing: '-0.8px' }}>
             Catálogo de Servicios Especializados
           </h1>
-          <p style={{ fontSize: '1.1rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+          <p style={{ fontSize: '1.15rem', color: '#cbd5e1', lineHeight: 1.6, fontWeight: 300 }}>
             Convertimos los desafíos metalúrgicos de su planta concentradora en eficiencia operativa comprobada bajo norma ISO 9001:2015.
           </p>
         </div>

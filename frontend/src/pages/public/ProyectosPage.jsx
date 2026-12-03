@@ -57,25 +57,28 @@ const ProyectosPage = () => {
       
       {/* HERO SECTION */}
       <section style={{
-        backgroundColor: 'var(--bg-primary)',
-        padding: '6rem 5% 4rem',
+        background: 'linear-gradient(rgba(10, 22, 40, 0.78), rgba(10, 22, 40, 0.9)), url("/images/cerro-verde.webp")',
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+        padding: '6rem 5%',
         textAlign: 'center',
+        color: 'white'
       }}>
         <div style={{ maxWidth: '900px', margin: '0 auto' }}>
-          <div style={{ width: 60, height: 60, borderRadius: '15px', background: 'rgba(16, 185, 129, 0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.5rem', color: '#10b981' }}>
+          <div style={{ width: 60, height: 60, borderRadius: '15px', background: 'rgba(16, 185, 129, 0.22)', border: '1px solid rgba(255,255,255,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.5rem', color: '#34d399' }}>
             <Award size={30} />
           </div>
-          <h1 style={{ fontSize: '3rem', fontWeight: 800, marginBottom: '1.5rem', color: 'var(--text-primary)', letterSpacing: '-0.5px' }}>
+          <h1 style={{ fontSize: 'clamp(2.2rem, 4vw, 3.3rem)', fontWeight: 800, marginBottom: '1.2rem', color: 'white', letterSpacing: '-0.8px' }}>
             Experiencia y Casos de Éxito
           </h1>
-          <p style={{ fontSize: '1.15rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+          <p style={{ fontSize: '1.15rem', color: '#cbd5e1', lineHeight: 1.6, fontWeight: 300 }}>
             Nuestra experiencia internacional nos permite abordar los proyectos más complejos de la minería moderna con soluciones comprobadas y resultados medibles.
           </p>
         </div>
       </section>
 
       {/* GALERIA DE PROYECTOS */}
-      <section style={{ padding: '2rem 5% 6rem', backgroundColor: 'var(--bg-primary)' }}>
+      <section style={{ padding: '4rem 5% 6rem', backgroundColor: 'var(--bg-primary)' }}>
         <div style={{ maxWidth: '1200px', margin: '0 auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(350px, 1fr))', gap: '2.5rem' }}>
           
           {proyectos.map((proy, i) => (

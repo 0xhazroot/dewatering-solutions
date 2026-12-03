@@ -74,10 +74,17 @@ const CapacitacionesPage = () => {
 
   return (
     <div>
-      <section style={{ background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%)', color: 'white', padding: '5rem 5% 4rem', textAlign: 'center' }}>
-        <GraduationCap size={48} style={{ marginBottom: '1rem', opacity: 0.9 }} />
-        <h1 style={{ fontSize: 'clamp(2rem, 4vw, 3rem)', fontWeight: 800, marginBottom: '1rem' }}>Capacitaciones Técnicas</h1>
-        <p style={{ fontSize: '1.1rem', opacity: 0.85, maxWidth: 720, margin: '0 auto' }}>
+      <section style={{
+        background: 'linear-gradient(rgba(10, 22, 40, 0.78), rgba(10, 22, 40, 0.92)), url("/images/equipo-dewatering.webp")',
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+        color: 'white',
+        padding: '5.5rem 5% 4.5rem',
+        textAlign: 'center'
+      }}>
+        <GraduationCap size={48} style={{ marginBottom: '1rem', opacity: 0.95 }} />
+        <h1 style={{ fontSize: 'clamp(2.2rem, 4vw, 3.3rem)', fontWeight: 800, marginBottom: '1rem', letterSpacing: '-0.8px' }}>Capacitaciones Técnicas</h1>
+        <p style={{ fontSize: '1.15rem', color: '#cbd5e1', maxWidth: 740, margin: '0 auto', lineHeight: 1.6, fontWeight: 300 }}>
           Programas de formación especializada en separación sólido-líquido para operadores, supervisores e ingenieros de planta minera. Certificados bajo el sistema de gestión ISO 9001:2015.
         </p>
         <div style={{ display: 'flex', justifyContent: 'center', gap: '2.5rem', marginTop: '2.5rem', flexWrap: 'wrap' }}>

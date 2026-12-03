@@ -80,10 +80,17 @@ const BlogPage = () => {
 
   return (
     <div>
-      <section style={{ background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%)', color: 'white', padding: '4.5rem 5% 3.5rem', textAlign: 'center' }}>
-        <BookOpen size={44} style={{ marginBottom: '1rem', opacity: 0.9 }} />
-        <h1 style={{ fontSize: 'clamp(2rem, 4vw, 3rem)', fontWeight: 800, marginBottom: '0.8rem' }}>Blog Técnico</h1>
-        <p style={{ fontSize: '1.05rem', opacity: 0.85, maxWidth: 680, margin: '0 auto' }}>Artículos de ingeniería sobre separación sólido-líquido, relaves y buenas prácticas operativas en minería.</p>
+      <section style={{
+        background: 'linear-gradient(rgba(10, 22, 40, 0.78), rgba(10, 22, 40, 0.9)), url("/images/planta-movil.webp")',
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+        color: 'white',
+        padding: '5.5rem 5% 4.5rem',
+        textAlign: 'center'
+      }}>
+        <BookOpen size={44} style={{ marginBottom: '1rem', opacity: 0.95 }} />
+        <h1 style={{ fontSize: 'clamp(2.2rem, 4vw, 3.3rem)', fontWeight: 800, marginBottom: '0.9rem', letterSpacing: '-0.8px' }}>Blog Técnico</h1>
+        <p style={{ fontSize: '1.15rem', color: '#cbd5e1', maxWidth: 700, margin: '0 auto', lineHeight: 1.6, fontWeight: 300 }}>Artículos de ingeniería sobre separación sólido-líquido, relaves y buenas prácticas operativas en minería.</p>
       </section>
       <section style={{ padding: '3.5rem 5%', maxWidth: 1250, margin: '0 auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.75rem' }}>
         {ARTICULOS.map(a => (
