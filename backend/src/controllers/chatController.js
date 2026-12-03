@@ -109,7 +109,7 @@ CÓMO DEBES RESPONDER:
 // ============================================================================
 // HERRAMIENTA AUTÓNOMA #1: CALCULADORA METALÚRGICA Y DIMENSIONAMIENTO DE PLANTA
 // ============================================================================
-function detectAndRunSizingCalculator(userMessage) {
+export function detectAndRunSizingCalculator(userMessage) {
   const msg = userMessage.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
   const hasExplicitIntent =
