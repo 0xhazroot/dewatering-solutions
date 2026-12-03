@@ -512,7 +512,7 @@ const DewateringChatbot = () => {
                   <Loader2 size={14} color="var(--accent-primary)" className="animate-spin" />
                 </div>
                 <div style={{ padding: '0.5rem 1rem', borderRadius: '16px', backgroundColor: 'var(--bg-primary)', border: '1px solid var(--border-color)', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                  Analizando consulta y base vectorial...
+                  Escribiendo respuesta...
                 </div>
               </div>
             )}
