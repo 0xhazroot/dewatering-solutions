@@ -225,6 +225,7 @@ AWS_S3_BUCKET=${aws_s3_bucket.documents.bucket}
 WHATSAPP_NUMBER=51956710062
 GROQ_API_KEY=${var.groq_api_key}
 GROQ_MODEL=openai/gpt-oss-120b
+CHAT_PRIVATE_PROVIDERS=true
 GEMINI_API_KEY=${var.gemini_api_key}
 ENVEOF
 

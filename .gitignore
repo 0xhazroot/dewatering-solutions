@@ -35,4 +35,5 @@ npm-debug.log*
 
 # Internal reports and documentation (not for public repo)
 REPORTE_FEEDBACK.md
-docs/
+/docs/*
+!/docs/MANUAL_ROLES_Y_FUNCIONALIDADES.md
