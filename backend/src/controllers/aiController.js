@@ -243,7 +243,7 @@ const processBackgroundTraining = async (jobId, file, sourceName, userId, stored
               extractedText = response.text;
               break;
             }
-          } catch (_) {}
+          } catch (_) { }
         }
       }
       if (!extractedText && groqKey) {
@@ -271,7 +271,7 @@ const processBackgroundTraining = async (jobId, file, sourceName, userId, stored
             const data = await groqRes.json();
             extractedText = data.choices?.[0]?.message?.content || '';
           }
-        } catch (_) {}
+        } catch (_) { }
       }
     } else {
       throw new Error('Formato de archivo no soportado. Usa PDF, Word o Imágenes.');

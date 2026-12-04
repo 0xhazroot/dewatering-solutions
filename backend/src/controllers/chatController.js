@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { createRequire } from 'module';
 import jwt from 'jsonwebtoken';
 import { GoogleGenAI } from '@google/genai';
 import { query } from '../config/db.js';
@@ -6,6 +7,11 @@ import leadModel from '../models/leadModel.js';
 import quotationModel from '../models/quotationModel.js';
 import pdfParse from 'pdf-parse-new';
 import dotenv from 'dotenv';
+
+const require = createRequire(import.meta.url);
+const mammoth = require('mammoth');
+const XLSX = require('xlsx');
+
 dotenv.config();
 
 const geminiKey = process.env.GEMINI_API_KEY;
@@ -104,6 +110,7 @@ CÓMO DEBES RESPONDER:
 2. **Coherencia total con lo que pregunta el usuario:** Contesta exactamente lo que te preguntan —ya sea un saludo breve, una duda técnica, una comparación de equipos, un cálculo de planta o una consulta general fuera de minería— sin meter información de relleno que no pidieron.
 3. **Precisión técnica sin inventar datos:** Cuando hablen de equipos o servicios de Dewatering Solutions, usa exclusivamente los datos del catálogo y documentos técnicos provistos en el contexto. Si falta un dato para cotizar o dimensionar (como el equipo deseado, caudal o porcentaje de sólidos), pídelo de forma breve y conversacional.
 4. **Formato limpio:** Usa párrafos cortos, viñetas simples o tablas Markdown solo cuando realmente ayuden a leer mejor la respuesta.
+5. **Lectura de archivos e imágenes adjuntas:** Cuando el usuario adjunte un documento (PDF, Word, Excel, CSV, texto) o una imagen/foto, analiza directamente todo su contenido con precisión —sea una cotización, reporte técnico, hoja de cálculo, contrato, diagrama o fotografía— respondiendo de forma clara sobre los datos reales que aparecen en el archivo.
 `;
 
 // ============================================================================
@@ -386,12 +393,153 @@ async function fetchKnowledgeData(userMessage) {
   };
 }
 
-function buildSmartRagResponse(userMessage, knowledge, calcResult, agentAction) {
+const DOC_EXTENSIONS = new Set(['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ods', 'csv', 'txt', 'md', 'json', 'xml', 'log']);
+const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif']);
+
+export async function parseChatAttachment(attachment) {
+  if (!attachment || !attachment.data) {
+    return { isImage: false, imageMime: null, base64Data: null, fileName: null, extractedText: '', summary: '' };
+  }
+
+  const fileName = String(attachment.name || 'archivo_adjunto').trim();
+  const ext = (fileName.includes('.') ? fileName.split('.').pop() : '').toLowerCase();
+  const rawMime = String(attachment.mimeType || '').toLowerCase().trim();
+  const base64Data = String(attachment.data).replace(/^data:[^;]+;base64,/, '');
+
+  const looksLikeImage =
+    !DOC_EXTENSIONS.has(ext) &&
+    (IMAGE_EXTENSIONS.has(ext) || rawMime.startsWith('image/'));
+
+  if (looksLikeImage) {
+    const imageMime =
+      ext === 'png' || rawMime === 'image/png' ? 'image/png' :
+      ext === 'webp' || rawMime === 'image/webp' ? 'image/webp' :
+      ext === 'gif' || rawMime === 'image/gif' ? 'image/gif' :
+      'image/jpeg';
+
+    return {
+      isImage: true,
+      imageMime,
+      base64Data,
+      fileName,
+      extractedText: '',
+      summary: `[IMAGEN ADJUNTA: "${fileName}"]`
+    };
+  }
+
+  const fileBuffer = Buffer.from(base64Data, 'base64');
+  let extractedText = '';
+  let label = 'ARCHIVO ADJUNTO';
+
+  try {
+    if (ext === 'pdf' || rawMime === 'application/pdf') {
+      label = 'DOCUMENTO PDF ADJUNTO';
+      try {
+        const parsed = await pdfParse(fileBuffer);
+        extractedText = (parsed?.text || '').trim();
+      } catch (pdfErr) {
+        console.warn('[PDF parse warning]:', pdfErr.message);
+      }
+      if (!extractedText) {
+        return {
+          isImage: false,
+          imageMime: null,
+          base64Data,
+          fileName,
+          extractedText: '',
+          summary: `[${label}: "${fileName}"]\nNota técnica: Este archivo PDF no contiene texto seleccionable (puede ser un escaneo de imagen o estar protegido). Si el usuario desea analizar un plano o documento escaneado, sugiérele adjuntar una captura o foto clara de la página.`
+        };
+      }
+    } else if (
+      ext === 'docx' ||
+      ext === 'doc' ||
+      rawMime.includes('wordprocessingml') ||
+      rawMime === 'application/msword'
+    ) {
+      label = 'DOCUMENTO WORD ADJUNTO';
+      try {
+        const docRes = await mammoth.extractRawText({ buffer: fileBuffer });
+        extractedText = (docRes?.value || '').trim();
+      } catch (wordErr) {
+        console.warn('[Word parse warning]:', wordErr.message);
+        const fallbackRuns = fileBuffer.toString('utf8').match(/[\x20-\x7E\u00A0-\u00FF]{5,}/g);
+        extractedText = fallbackRuns ? fallbackRuns.join(' ').trim() : '';
+      }
+    } else if (
+      ext === 'xlsx' ||
+      ext === 'xls' ||
+      ext === 'ods' ||
+      rawMime.includes('spreadsheet') ||
+      rawMime.includes('excel')
+    ) {
+      label = 'HOJA DE CÁLCULO EXCEL ADJUNTA';
+      const workbook = XLSX.read(fileBuffer, { type: 'buffer' });
+      const sheetBlocks = [];
+      for (const sheetName of workbook.SheetNames.slice(0, 6)) {
+        const sheet = workbook.Sheets[sheetName];
+        const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+        const nonEmptyRows = rows
+          .filter(r => Array.isArray(r) && r.some(cell => String(cell ?? '').trim() !== ''))
+          .slice(0, 150)
+          .map(r => r.map(cell => String(cell ?? '').trim()).join(' | '));
+        if (nonEmptyRows.length > 0) {
+          sheetBlocks.push(`Hoja "${sheetName}":\n${nonEmptyRows.join('\n')}`);
+        }
+      }
+      extractedText = sheetBlocks.join('\n\n').trim();
+    } else if (ext === 'csv' || rawMime === 'text/csv') {
+      label = 'ARCHIVO CSV ADJUNTO';
+      extractedText = fileBuffer.toString('utf8').trim();
+    } else if (
+      ext === 'txt' ||
+      ext === 'md' ||
+      ext === 'json' ||
+      ext === 'xml' ||
+      ext === 'log' ||
+      rawMime.startsWith('text/') ||
+      rawMime === 'application/json'
+    ) {
+      label = 'ARCHIVO DE TEXTO ADJUNTO';
+      extractedText = fileBuffer.toString('utf8').trim();
+    } else {
+      return {
+        isImage: false,
+        imageMime: null,
+        base64Data,
+        fileName,
+        extractedText: '',
+        summary: `[ARCHIVO ADJUNTO: "${fileName}"]\nFormato no reconocido directamente. Indica amablemente que puedes leer archivos PDF, Word (.docx), Excel (.xlsx/.xls), CSV, TXT e imágenes (PNG/JPG/WEBP).`
+      };
+    }
+  } catch (err) {
+    console.warn('[Attachment parse warning]:', err.message);
+  }
+
+  const clipped = extractedText.slice(0, 8000);
+  const summary = clipped
+    ? `[${label}: "${fileName}"]\nContenido extraído:\n${clipped}`
+    : `[${label}: "${fileName}"]\nEl archivo parece estar vacío o no contiene texto legible.`;
+
+  return {
+    isImage: false,
+    imageMime: null,
+    base64Data,
+    fileName,
+    extractedText: clipped,
+    summary
+  };
+}
+
+function buildSmartRagResponse(userMessage, knowledge, calcResult, agentAction, parsedAttachment = null) {
   const msg = userMessage.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const { allRecentChunks, products, services } = knowledge;
 
   const responseParts = [];
 
+  if (parsedAttachment?.extractedText) {
+    const preview = parsedAttachment.extractedText.slice(0, 1200);
+    responseParts.push(`**Resumen del archivo adjunto (${parsedAttachment.fileName}):**\n\n${preview}`);
+  }
   if (agentAction) {
     responseParts.push(agentAction.markdownSummary);
   }
@@ -513,46 +661,33 @@ export const chatWithBot = async (req, res) => {
       }
     } catch (_) {}
 
-    let attachmentSummary = '';
-    let extractedFileText = '';
-    const isImage = Boolean(attachment?.mimeType?.startsWith('image/') && attachment?.data);
+    const parsedAttachment = await parseChatAttachment(attachment);
+    const attachmentSummary = parsedAttachment.summary;
+    const isImage = parsedAttachment.isImage;
 
-    if (attachment && attachment.data) {
-      try {
-        const fileBuffer = Buffer.from(attachment.data, 'base64');
-        const mimeType = attachment.mimeType || 'application/pdf';
-
-        if (mimeType === 'application/pdf') {
-          const parsed = await pdfParse(fileBuffer);
-          extractedFileText = parsed.text ? parsed.text.trim().slice(0, 4000) : '';
-          attachmentSummary = `[ARCHIVO ADJUNTO PDF: "${attachment.name || 'documento.pdf'}"]\nContenido técnico extraído:\n${extractedFileText}`;
-        } else if (mimeType.startsWith('image/')) {
-          attachmentSummary = `[IMAGEN TÉCNICA ADJUNTA: "${attachment.name || 'foto.jpg'}"]`;
-        } else if (mimeType.startsWith('text/')) {
-          extractedFileText = fileBuffer.toString('utf8').slice(0, 4000);
-          attachmentSummary = `[ARCHIVO DE TEXTO ADJUNTO: "${attachment.name || 'notas.txt'}"]\n${extractedFileText}`;
-        }
-      } catch (err) {
-        console.warn('[Attachment parse warning]:', err.message);
-      }
-    }
+    const cleanUserText = typeof message === 'string' ? message.trim() : '';
+    const defaultAttachmentPrompt = isImage
+      ? `El usuario adjuntó la imagen "${parsedAttachment.fileName}". Analiza con claridad lo que muestra la imagen (datos, equipos, texto, tablas o diagramas visibles) y pregúntale brevemente cómo deseas ayudarle.`
+      : `El usuario adjuntó el archivo "${parsedAttachment.fileName}" sin escribir una pregunta adicional. Analiza su contenido extraído, resume de forma clara y estructurada sus datos principales y pregúntale en qué aspecto específico desea profundizar.`;
 
     const effectiveUserPrompt = [
       attachmentSummary,
-      message || (attachment ? 'Por favor analiza este archivo técnico adjunto y asesórame según el catálogo y requerimientos de planta.' : '')
+      cleanUserText || (attachment ? defaultAttachmentPrompt : '')
     ].filter(Boolean).join('\n\n');
 
-    // 1. Ejecutar herramientas autónomas sobre el mensaje explícito del usuario
-    const calcResult = detectAndRunSizingCalculator(message || '');
-    const agentAction = await detectAndRunQuotationAgent(message || '', currentUserId, calcResult);
+    const logLabel = cleanUserText || (parsedAttachment.fileName ? `[Archivo adjunto: ${parsedAttachment.fileName}]` : '[Consulta]');
+
+    // 1. Ejecutar herramientas autónomas únicamente sobre el mensaje explícito del usuario
+    const calcResult = detectAndRunSizingCalculator(cleanUserText);
+    const agentAction = await detectAndRunQuotationAgent(cleanUserText, currentUserId, calcResult);
 
     // 2. Recuperar contexto RAG y Catálogo según la consulta
-    const queryForKnowledge = message && message.trim() ? message : (attachment ? 'resumen documento técnico' : '');
+    const queryForKnowledge = cleanUserText || (parsedAttachment.extractedText ? parsedAttachment.extractedText.slice(0, 300) : '');
     const knowledge = await fetchKnowledgeData(queryForKnowledge);
     const ragSources = Array.from(
       new Set([
         ...knowledge.chunks.map(c => c.source).filter(Boolean),
-        attachment ? `Archivo Adjunto (${attachment.name || 'documento'})` : null,
+        parsedAttachment.fileName ? `Archivo Adjunto (${parsedAttachment.fileName})` : null,
         'Catálogo Industrial ISO 9001'
       ])
     ).filter(Boolean).slice(0, 4);
@@ -606,7 +741,7 @@ export const chatWithBot = async (req, res) => {
 
     if (groqKey && !groqKey.includes('your_groq')) {
       const groqModelsToTry = isImage
-        ? ['meta-llama/llama-4-scout-17b-16e-instruct', 'qwen/qwen3.8-27b']
+        ? ['meta-llama/llama-4-scout-17b-16e-instruct', 'meta-llama/llama-4-maverick-17b-128e-instruct']
         : (process.env.GROQ_MODEL
             ? [process.env.GROQ_MODEL, 'openai/gpt-oss-120b', 'llama-3.3-70b-versatile']
             : ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile']);
@@ -630,10 +765,10 @@ export const chatWithBot = async (req, res) => {
             messagesPayload.push({
               role: 'user',
               content: [
-                { type: 'text', text: effectiveUserPrompt || 'Analiza esta imagen técnica y asesórame según nuestro catálogo de deshidratación.' },
+                { type: 'text', text: effectiveUserPrompt || 'Analiza esta imagen adjunta en español.' },
                 {
                   type: 'image_url',
-                  image_url: { url: `data:${attachment.mimeType};base64,${attachment.data}` }
+                  image_url: { url: `data:${parsedAttachment.imageMime};base64,${parsedAttachment.base64Data}` }
                 }
               ]
             });
@@ -657,11 +792,11 @@ export const chatWithBot = async (req, res) => {
 
           if (groqRes.ok) {
             const data = await groqRes.json();
-            const replyText = finalizeReply(data.choices[0].message.content);
+            const replyText = finalizeReply(data.choices?.[0]?.message?.content || '');
             const conversationId = await logConversationRecord({
               sessionId,
               userId: currentUserId,
-              userMessage: message || effectiveUserPrompt,
+              userMessage: logLabel,
               botResponse: replyText,
               sources: ragSources
             });
@@ -673,8 +808,13 @@ export const chatWithBot = async (req, res) => {
               sources: ragSources,
               modelUsed: `Groq (${gModel})`
             });
+          } else {
+            const errTxt = await groqRes.text().catch(() => '');
+            console.warn(`[Groq fallback] Modelo ${gModel} respondió ${groqRes.status}:`, errTxt.slice(0, 180));
           }
-        } catch (_) {}
+        } catch (groqErr) {
+          console.warn(`[Groq request error] (${gModel}):`, groqErr.message);
+        }
       }
     }
 
@@ -697,7 +837,7 @@ export const chatWithBot = async (req, res) => {
             role: 'user',
             content: [
               { type: 'text', text: effectiveUserPrompt },
-              { type: 'image_url', image_url: { url: `data:${attachment.mimeType};base64,${attachment.data}` } }
+              { type: 'image_url', image_url: { url: `data:${parsedAttachment.imageMime};base64,${parsedAttachment.base64Data}` } }
             ]
           });
         } else {
@@ -720,11 +860,11 @@ export const chatWithBot = async (req, res) => {
 
         if (orRes.ok) {
           const data = await orRes.json();
-          const replyText = finalizeReply(data.choices[0].message.content);
+          const replyText = finalizeReply(data.choices?.[0]?.message?.content || '');
           const conversationId = await logConversationRecord({
             sessionId,
             userId: currentUserId,
-            userMessage: message || effectiveUserPrompt,
+            userMessage: logLabel,
             botResponse: replyText,
             sources: ragSources
           });
@@ -757,8 +897,8 @@ export const chatWithBot = async (req, res) => {
       if (isImage) {
         userParts.push({
           inlineData: {
-            data: attachment.data,
-            mimeType: attachment.mimeType
+            data: parsedAttachment.base64Data,
+            mimeType: parsedAttachment.imageMime
           }
         });
       }
@@ -792,7 +932,7 @@ export const chatWithBot = async (req, res) => {
               const conversationId = await logConversationRecord({
                 sessionId,
                 userId: currentUserId,
-                userMessage: message || effectiveUserPrompt,
+                userMessage: logLabel,
                 botResponse: replyText,
                 sources: ragSources
               });
@@ -810,11 +950,11 @@ export const chatWithBot = async (req, res) => {
       }
     }
 
-    const fallbackReply = buildSmartRagResponse(effectiveUserPrompt, knowledge, calcResult, agentAction);
+    const fallbackReply = buildSmartRagResponse(effectiveUserPrompt, knowledge, calcResult, agentAction, parsedAttachment);
     const conversationId = await logConversationRecord({
       sessionId,
       userId: currentUserId,
-      userMessage: message || effectiveUserPrompt,
+      userMessage: logLabel,
       botResponse: fallbackReply,
       sources: ragSources
     });

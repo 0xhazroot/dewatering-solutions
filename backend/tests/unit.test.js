@@ -11,7 +11,7 @@ const { requireRole } = await import('../src/middlewares/rbacMiddleware.js');
 const { enforceClientIsolation, enforceAttributePolicy } = await import('../src/middlewares/abacMiddleware.js');
 const { default: errorHandler } = await import('../src/middlewares/errorHandler.js');
 const { default: userModel } = await import('../src/models/userModel.js');
-const { signQuotationDownloadToken, detectAndRunSizingCalculator } = await import('../src/controllers/chatController.js');
+const { signQuotationDownloadToken, detectAndRunSizingCalculator, parseChatAttachment } = await import('../src/controllers/chatController.js');
 const { uploadFileBuffer, resolveDownloadUrl, deleteStoredFile, getStorageInfo } = await import('../src/config/storage.js');
 
 function createMockRes() {
@@ -139,4 +139,144 @@ test('storage local fallback sube, resuelve URL y elimina archivos sin S3 config
   const resolved = await resolveDownloadUrl(uploaded.fileUrl);
   assert.equal(resolved, uploaded.fileUrl);
   await deleteStoredFile(uploaded.fileUrl);
+});
+
+function buildStoredZip(entries) {
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+
+  const crcTable = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    crcTable[n] = c >>> 0;
+  }
+  const crc32 = (buf) => {
+    let c = 0xffffffff;
+    for (let i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+
+  for (const { name, content } of entries) {
+    const nameBuf = Buffer.from(name, 'utf8');
+    const dataBuf = Buffer.from(content, 'utf8');
+    const crc = crc32(dataBuf);
+
+    const localHdr = Buffer.alloc(30);
+    localHdr.writeUInt32LE(0x04034b50, 0);
+    localHdr.writeUInt16LE(20, 4);
+    localHdr.writeUInt32LE(crc, 14);
+    localHdr.writeUInt32LE(dataBuf.length, 18);
+    localHdr.writeUInt32LE(dataBuf.length, 22);
+    localHdr.writeUInt16LE(nameBuf.length, 26);
+
+    const centralHdr = Buffer.alloc(46);
+    centralHdr.writeUInt32LE(0x02014b50, 0);
+    centralHdr.writeUInt16LE(20, 4);
+    centralHdr.writeUInt16LE(20, 6);
+    centralHdr.writeUInt32LE(crc, 16);
+    centralHdr.writeUInt32LE(dataBuf.length, 20);
+    centralHdr.writeUInt32LE(dataBuf.length, 24);
+    centralHdr.writeUInt16LE(nameBuf.length, 28);
+    centralHdr.writeUInt32LE(offset, 42);
+
+    localParts.push(localHdr, nameBuf, dataBuf);
+    centralParts.push(centralHdr, nameBuf);
+    offset += localHdr.length + nameBuf.length + dataBuf.length;
+  }
+
+  const centralSize = centralParts.reduce((s, b) => s + b.length, 0);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(centralSize, 12);
+  eocd.writeUInt32LE(offset, 16);
+
+  return Buffer.concat([...localParts, ...centralParts, eocd]);
+}
+
+test('parseChatAttachment extrae PDF, Word (.docx), Excel (.xlsx), CSV e imágenes con protección de extensión', async () => {
+  const { createRequire } = await import('module');
+  const require = createRequire(import.meta.url);
+  const XLSX = require('xlsx');
+  const { default: PDFDocument } = await import('pdfkit');
+
+  // 1. PDF generado con PDFKit
+  const pdfBuf = await new Promise((resolve) => {
+    const doc = new PDFDocument();
+    const chunks = [];
+    doc.on('data', (c) => chunks.push(c));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.text('Cotizacion COT-2026-0008 Filtro Prensa FPA-1500 Total USD 100300');
+    doc.end();
+  });
+  const parsedPdf = await parseChatAttachment({
+    name: 'Cotizacion_COT-2026-0008.pdf',
+    mimeType: 'application/pdf',
+    data: pdfBuf.toString('base64')
+  });
+  assert.equal(parsedPdf.isImage, false);
+  assert.ok(parsedPdf.extractedText.includes('COT-2026-0008'));
+  assert.ok(parsedPdf.extractedText.includes('FPA-1500'));
+
+  // 2. Word (.docx) OOXML real en memoria
+  const docxBuf = buildStoredZip([
+    {
+      name: '[Content_Types].xml',
+      content: '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'
+    },
+    {
+      name: '_rels/.rels',
+      content: '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'
+    },
+    {
+      name: 'word/document.xml',
+      content: '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Protocolo Tecnico Minera Cerro Verde Bomba BA-200</w:t></w:r></w:p></w:body></w:document>'
+    }
+  ]);
+  const parsedDocx = await parseChatAttachment({
+    name: 'Protocolo_Planta.docx',
+    mimeType: '',
+    data: docxBuf.toString('base64')
+  });
+  assert.equal(parsedDocx.isImage, false);
+  assert.ok(parsedDocx.extractedText.includes('Minera Cerro Verde'));
+  assert.ok(parsedDocx.extractedText.includes('BA-200'));
+
+  // 3. Excel (.xlsx) incluso si el navegador reportara un MIME erróneo
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.aoa_to_sheet([
+    ['Codigo', 'Equipo', 'Precio_USD'],
+    ['FPA-1500', 'Filtro Prensa Automatico', 85000],
+    ['EAC-20', 'Espesador High-Rate', 145000]
+  ]);
+  XLSX.utils.book_append_sheet(wb, ws, 'Equipos');
+  const xlsxBuf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+  const parsedXlsx = await parseChatAttachment({
+    name: 'comparativo_equipos.xlsx',
+    mimeType: 'image/jpeg',
+    data: xlsxBuf.toString('base64')
+  });
+  assert.equal(parsedXlsx.isImage, false);
+  assert.ok(parsedXlsx.extractedText.includes('FPA-1500'));
+  assert.ok(parsedXlsx.extractedText.includes('85000'));
+
+  // 4. CSV y PNG
+  const parsedCsv = await parseChatAttachment({
+    name: 'caudales.csv',
+    mimeType: '',
+    data: Buffer.from('tramo,caudal_m3h\nrelaves,45', 'utf8').toString('base64')
+  });
+  assert.equal(parsedCsv.isImage, false);
+  assert.ok(parsedCsv.extractedText.includes('relaves,45'));
+
+  const parsedImg = await parseChatAttachment({
+    name: 'diagrama.png',
+    mimeType: 'image/png',
+    data: Buffer.from([137, 80, 78, 71]).toString('base64')
+  });
+  assert.equal(parsedImg.isImage, true);
+  assert.equal(parsedImg.imageMime, 'image/png');
 });

@@ -144,3 +144,57 @@ test('Agente IA calcula balance metalúrgico, evita cotizar solicitudes vagas y 
   assert.ok(explicitData.agentAction?.quotationNumber?.startsWith('COT-'));
   assert.ok(explicitData.agentAction?.pdfUrl?.includes('dl_token='));
 });
+
+test('Agente IA lee adjuntos PDF oficiales y hojas Excel (.xlsx) directamente en POST /api/chat', async () => {
+  const { createRequire } = await import('module');
+  const require = createRequire(import.meta.url);
+  const XLSX = require('xlsx');
+
+  const adminLogin = await loginAs('admin@dewatering.com', 'Admin@2026');
+  const qPdfRes = await fetch(`${baseUrl}/quotations/1/pdf`, {
+    headers: { Authorization: `Bearer ${adminLogin.data.token}` }
+  });
+  const qBuf = Buffer.from(await qPdfRes.arrayBuffer());
+
+  const pdfChatRes = await fetch(`${baseUrl}/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      message: '',
+      attachment: {
+        name: 'Cotizacion_COT-2026-0001.pdf',
+        mimeType: 'application/pdf',
+        data: qBuf.toString('base64')
+      }
+    })
+  });
+  const pdfChatData = await pdfChatRes.json();
+  assert.equal(pdfChatRes.status, 200);
+  assert.equal(pdfChatData.agentAction, null);
+  assert.ok(pdfChatData.response && pdfChatData.response.length > 20);
+  assert.ok(pdfChatData.sources.some((s) => s.includes('Cotizacion_COT-2026-0001.pdf')));
+
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.aoa_to_sheet([
+    ['Item', 'Equipo', 'Monto_USD'],
+    [1, 'Filtro Prensa FPA-1500', 85000]
+  ]);
+  XLSX.utils.book_append_sheet(wb, ws, 'Presupuesto');
+  const xlsxBuf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+
+  const xlsxChatRes = await fetch(`${baseUrl}/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      message: 'Indica qué equipo aparece en esta hoja Excel',
+      attachment: {
+        name: 'presupuesto_planta.xlsx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        data: xlsxBuf.toString('base64')
+      }
+    })
+  });
+  const xlsxChatData = await xlsxChatRes.json();
+  assert.equal(xlsxChatRes.status, 200);
+  assert.ok(xlsxChatData.response.toLowerCase().includes('fpa-1500') || xlsxChatData.response.toLowerCase().includes('filtro prensa'));
+});

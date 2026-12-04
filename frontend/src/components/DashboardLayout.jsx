@@ -3,7 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import {
   LayoutDashboard, ShieldAlert, Users, Package, Store, FileText,
-  LogOut, Bell, Search, BrainCircuit, Kanban, Menu, X
+  LogOut, Bell, Search, Kanban, Menu, X
 } from 'lucide-react';
 import DewateringChatbot from './DewateringChatbot.jsx';
 
@@ -26,7 +26,6 @@ const navItems = [
     { label: 'Mis Documentos', icon: Package, path: '/client/documents', roles: ['CLIENT'] },
   ]},
   { section: 'Configuración', items: [
-    { label: 'Centro Entrenamiento IA', icon: BrainCircuit, path: '/ai-training', roles: ['SUPER_ADMIN'] },
     { label: 'Aprobación Clientes', icon: ShieldAlert, path: '/approvals', roles: ['SUPER_ADMIN'] },
     { label: 'Auditoría', icon: ShieldAlert, path: '/audit', roles: ['SUPER_ADMIN'] },
     { label: 'Roles y Usuarios', icon: Users, path: '/roles', roles: ['SUPER_ADMIN'] },
@@ -209,7 +208,7 @@ const DashboardLayout = ({ children, title, subtitle }) => {
                     ✅ <strong>Certificación ISO 9001:2015</strong> activa en emisión documental y cotizaciones QR.
                   </div>
                   <div style={{ padding: '0.6rem', borderRadius: 8, backgroundColor: 'var(--bg-secondary)' }}>
-                    🤖 <strong>Ingeniero Virtual IA</strong> conectado a motor RAG vectorial (768 dims).
+                    🤖 <strong>Ingeniero Virtual</strong> multimodal activo (PDF, Word, Excel e imágenes).
                   </div>
                 </div>
               </div>
@@ -240,7 +239,7 @@ const DashboardLayout = ({ children, title, subtitle }) => {
                 <input
                   autoFocus
                   className="input-control"
-                  placeholder="Ir a módulo (ej. Kanban, Cotizaciones, IA, Auditoría)..."
+                  placeholder="Ir a módulo (ej. Kanban, Cotizaciones, Inventario, Auditoría)..."
                   value={quickQuery}
                   onChange={e => setQuickQuery(e.target.value)}
                 />

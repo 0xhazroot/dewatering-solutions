@@ -25,12 +25,69 @@ const QUICK_ACTIONS = [
 
 const SESSION_ID = `sess_${Math.random().toString(36).slice(2, 11)}`;
 
+function inferFileMimeType(file) {
+  const ext = (file.name.includes('.') ? file.name.split('.').pop() : '').toLowerCase();
+  const map = {
+    pdf: 'application/pdf',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    doc: 'application/msword',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    xls: 'application/vnd.ms-excel',
+    ods: 'application/vnd.oasis.opendocument.spreadsheet',
+    csv: 'text/csv',
+    txt: 'text/plain',
+    md: 'text/plain',
+    json: 'application/json',
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    webp: 'image/webp',
+    gif: 'image/gif'
+  };
+  return map[ext] || file.type || 'application/octet-stream';
+}
+
+function compressImageToDataUrl(file, maxDim = 1280, quality = 0.85) {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+        const dataUrl = canvas.toDataURL('image/jpeg', quality);
+        URL.revokeObjectURL(objectUrl);
+        resolve(dataUrl);
+      } catch (err) {
+        URL.revokeObjectURL(objectUrl);
+        reject(err);
+      }
+    };
+    img.onerror = (err) => {
+      URL.revokeObjectURL(objectUrl);
+      reject(err);
+    };
+    img.src = objectUrl;
+  });
+}
+
 const DewateringChatbot = () => {
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState([
     {
       role: 'model',
-      text: '¡Hola! Soy el **Ingeniero Virtual** de Dewatering Solutions.\n\nPuedo ayudarte con especificaciones de equipos, dimensionamiento metalúrgico de caudales, análisis de manuales/fotos o emitir en vivo una pre-cotización oficial con código QR. ¿En qué te asesoro hoy?',
+      text: '¡Hola! Soy el **Ingeniero Virtual** de Dewatering Solutions.\n\nPuedes consultarme sobre equipos y procesos, adjuntar archivos (**PDF, Word, Excel, CSV o imágenes**) para analizarlos al instante, calcular dimensionamientos de planta o generar una pre-cotización oficial con código QR. ¿En qué te ayudo hoy?',
       sources: []
     }
   ]);
@@ -51,33 +108,64 @@ const DewateringChatbot = () => {
     }
   }, [messages, isOpen]);
 
-  const handleFileChange = (e) => {
-    const file = e.target.files?.[0];
+  const processSelectedFile = async (file) => {
     if (!file) return;
 
-    if (file.size > 8 * 1024 * 1024) {
+    const detectedMime = inferFileMimeType(file);
+    const isImg = detectedMime.startsWith('image/');
+    const maxBytes = isImg ? 15 * 1024 * 1024 : 10 * 1024 * 1024;
+
+    if (file.size > maxBytes) {
       Swal.fire({
         icon: 'warning',
         title: 'Archivo demasiado grande',
-        text: 'El archivo adjunto no debe exceder los 8 MB.',
+        text: `El archivo adjunto no debe exceder los ${isImg ? '15' : '10'} MB.`,
         confirmButtonColor: '#2563eb'
       });
       return;
     }
 
+    if (isImg) {
+      try {
+        const compressedUrl = await compressImageToDataUrl(file);
+        setAttachment({
+          name: file.name,
+          mimeType: 'image/jpeg',
+          data: compressedUrl.split(',')[1],
+          preview: compressedUrl
+        });
+        return;
+      } catch {
+        // Fallback a lectura directa si falla canvas
+      }
+    }
+
     const reader = new FileReader();
     reader.onload = () => {
       const resultStr = String(reader.result || '');
-      const base64Data = resultStr.split(',')[1];
+      const base64Data = resultStr.includes(',') ? resultStr.split(',')[1] : resultStr;
       setAttachment({
         name: file.name,
-        mimeType: file.type || (file.name.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg'),
+        mimeType: detectedMime,
         data: base64Data,
-        preview: file.type.startsWith('image/') ? resultStr : null
+        preview: isImg ? resultStr : null
       });
     };
     reader.readAsDataURL(file);
+  };
+
+  const handleFileChange = async (e) => {
+    const file = e.target.files?.[0];
     e.target.value = '';
+    await processSelectedFile(file);
+  };
+
+  const handleDropOnChat = async (e) => {
+    e.preventDefault();
+    const file = e.dataTransfer?.files?.[0];
+    if (file) {
+      await processSelectedFile(file);
+    }
   };
 
   const removeAttachment = () => {
@@ -105,18 +193,22 @@ const DewateringChatbot = () => {
 
     try {
       const history = messages.slice(1).map(m => ({ role: m.role, text: m.text }));
-      const response = await api.post('/chat', {
-        sessionId: SESSION_ID,
-        message: textToSend,
-        history,
-        attachment: currentAttach
-          ? {
-              name: currentAttach.name,
-              mimeType: currentAttach.mimeType,
-              data: currentAttach.data
-            }
-          : null
-      });
+      const response = await api.post(
+        '/chat',
+        {
+          sessionId: SESSION_ID,
+          message: textToSend,
+          history,
+          attachment: currentAttach
+            ? {
+                name: currentAttach.name,
+                mimeType: currentAttach.mimeType,
+                data: currentAttach.data
+              }
+            : null
+        },
+        { timeout: 60000 }
+      );
 
       setMessages(prev => [
         ...prev,
@@ -129,12 +221,13 @@ const DewateringChatbot = () => {
           sources: response.data.sources || []
         }
       ]);
-    } catch {
+    } catch (err) {
+      const serverMsg = err?.response?.data?.error;
       setMessages(prev => [
         ...prev,
         {
           role: 'model',
-          text: 'Lo siento, hubo un inconveniente al procesar su consulta técnica. Intente nuevamente o escríbanos directo por WhatsApp.'
+          text: serverMsg || 'No se pudo conectar con el servidor de IA en este momento. Verifica tu conexión e intenta nuevamente.'
         }
       ]);
     } finally {
@@ -203,6 +296,8 @@ const DewateringChatbot = () => {
 
       {isOpen && (
         <div
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={handleDropOnChat}
           style={{
             position: 'fixed',
             bottom: '1.5rem',
@@ -251,7 +346,7 @@ const DewateringChatbot = () => {
                 <h3 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 700 }}>Ingeniero Virtual</h3>
                 <span style={{ fontSize: '0.73rem', opacity: 0.9, display: 'flex', alignItems: 'center', gap: '5px' }}>
                   <span style={{ width: 7, height: 7, backgroundColor: '#4ade80', borderRadius: '50%', display: 'inline-block' }}></span>
-                  En línea · Agente RAG
+                  En línea · Agente IA Multimodal
                 </span>
               </div>
             </div>
@@ -583,7 +678,7 @@ const DewateringChatbot = () => {
               type="file"
               ref={fileInputRef}
               onChange={handleFileChange}
-              accept="application/pdf,image/png,image/jpeg,image/webp"
+              accept=".pdf,.doc,.docx,.xls,.xlsx,.ods,.csv,.txt,.md,.json,.png,.jpg,.jpeg,.webp,application/pdf,image/*"
               style={{ display: 'none' }}
             />
 
@@ -592,7 +687,7 @@ const DewateringChatbot = () => {
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={isLoading}
-                title="Adjuntar PDF o Imagen técnica"
+                title="Adjuntar PDF, Word, Excel, CSV o Imagen"
                 style={{
                   width: '38px',
                   height: '38px',
