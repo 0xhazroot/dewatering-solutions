@@ -152,7 +152,7 @@ async function seed() {
         INSERT INTO leads (contact_name, contact_email, contact_phone, company_name, company_sector, source, service_interest, message, status, priority, assigned_to) VALUES
           ('Roberto Silva', 'rsilva@minerasur.com', '+51 999 333 001', 'Minera Sur SAC', 'Minería', 'WEB', 'Filtración a Presión', 'Evaluación técnica de filtro prensa FPA-1500 para concentrado de cobre.', 'NEW', 'HIGH', $1),
           ('Patricia Vargas', 'pvargas@cementos-peru.com', '+51 999 333 002', 'Cementos Perú', 'Industrial', 'REFERRAL', 'Espesamiento High-Rate', 'Dimensionamiento de espesador EAC-20 para circuito de lodos.', 'CONTACTED', 'MEDIUM', $1),
-          ('Superintendente de Planta (Lead IA)', 'ingenieria@cerroverde-ops.pe', '+51 956 710 062', 'Sociedad Minera Cerro Verde (vía Agente IA)', 'Minería', 'AI_AGENT', 'Filtro Prensa Automático FPA-1500', '[Generado automáticamente por el Agente IA] Dimensionamiento 45 m³/h con 32% Cp y pre-cotización FPA-1500.', 'EVALUATING', 'URGENT', $1);
+          ('Ing. Luis Mendoza', 'ingenieria@cerroverde-ops.pe', '+51 956 710 062', 'Sociedad Minera Cerro Verde', 'Minería', 'CHAT_WEB', 'Filtro Prensa Automático FPA-1500', 'Dimensionamiento 45 m³/h con 32% Cp y solicitud de cotización para FPA-1500.', 'EVALUATING', 'URGENT', $1);
       `, [operRow?.id || adminRow?.id]);
     }
 

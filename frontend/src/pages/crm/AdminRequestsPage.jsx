@@ -1,17 +1,26 @@
 import { useState, useEffect, useCallback } from 'react';
 import DashboardLayout from '../../components/DashboardLayout.jsx';
-import { Mail, Briefcase, Clock, Building, MessageSquare, Trash2, Sparkles } from 'lucide-react';
+import { Mail, Briefcase, Clock, Building, MessageSquare, Trash2 } from 'lucide-react';
 import Swal from 'sweetalert2';
 import api from '../../services/api.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 
 const SOURCE_BADGES = {
-  AI_AGENT: { label: 'Agente IA', bg: 'rgba(37,99,235,0.12)', color: '#2563eb', ai: true },
+  AI_AGENT: { label: 'Chat Web', bg: 'rgba(37,99,235,0.12)', color: '#2563eb' },
+  CHAT_WEB: { label: 'Chat Web', bg: 'rgba(37,99,235,0.12)', color: '#2563eb' },
   WEB: { label: 'Formulario Web', bg: 'rgba(16,185,129,0.1)', color: '#10b981' },
-  REFERRAL: { label: 'Referido', bg: 'rgba(139,92,246,0.12)', color: '#8b5cf6' },
+  TRAINING_WEB: { label: 'Capacitaciones Web', bg: 'rgba(6,182,212,0.12)', color: '#0891b2' },
+  REFERRAL: { label: 'Referido Comercial', bg: 'rgba(139,92,246,0.12)', color: '#8b5cf6' },
   EVENT: { label: 'Evento Minero', bg: 'rgba(245,158,11,0.12)', color: '#f59e0b' },
-  RECOVERY: { label: 'Soporte Acceso TI', bg: 'rgba(239,68,68,0.12)', color: '#ef4444' }
+  RECOVERY: { label: 'Soporte de Acceso', bg: 'rgba(239,68,68,0.12)', color: '#ef4444' }
 };
+
+const cleanDisplayText = (value) =>
+  String(value || '')
+    .replace(/\s*\(vía Agente IA\)/gi, '')
+    .replace(/\s*\(Lead IA\)/gi, '')
+    .replace(/^\[Generado automáticamente por el Agente IA\]\s*/i, '')
+    .trim();
 
 const AdminRequestsPage = () => {
   const { primaryRole } = useAuth();
@@ -73,14 +82,15 @@ const AdminRequestsPage = () => {
   };
 
   const handleViewMessage = (req) => {
+    const sourceLabel = (SOURCE_BADGES[req.source] || SOURCE_BADGES.WEB).label;
     Swal.fire({
       title: 'Detalle del Requerimiento',
       html: `
         <div style="text-align: left; padding: 10px;">
-          <p><strong>Empresa:</strong> ${req.company_name || 'No especificada'}</p>
-          <p><strong>Origen:</strong> ${req.source || 'WEB'}</p>
+          <p><strong>Empresa:</strong> ${cleanDisplayText(req.company_name) || 'No especificada'}</p>
+          <p><strong>Canal de Origen:</strong> ${sourceLabel}</p>
           <p><strong>Interés:</strong> ${req.service_interest || 'General'}</p>
-          <p><strong>Mensaje:</strong><br/> ${req.message || 'Sin mensaje adicional.'}</p>
+          <p><strong>Mensaje:</strong><br/> ${cleanDisplayText(req.message) || 'Sin mensaje adicional.'}</p>
         </div>
       `,
       confirmButtonText: 'Cerrar',
@@ -89,7 +99,7 @@ const AdminRequestsPage = () => {
   };
 
   return (
-    <DashboardLayout title="Bandeja de Solicitudes" subtitle="Requerimientos recibidos desde el Portal Web, Agente IA y Soporte">
+    <DashboardLayout title="Bandeja de Solicitudes" subtitle="Requerimientos comerciales y consultas recibidas desde el Portal Web">
       <div className="card" style={{ padding: 0, overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
           <thead style={{ backgroundColor: 'var(--bg-secondary)', borderBottom: '1px solid var(--border-color)' }}>
@@ -114,15 +124,15 @@ const AdminRequestsPage = () => {
                       <Clock size={14} color="var(--accent-primary)"/> {new Date(req.created_at).toLocaleDateString('es-PE')}
                     </div>
                     <span className="badge" style={{ backgroundColor: badge.bg, color: badge.color, fontSize: '0.73rem' }}>
-                      {badge.ai && <Sparkles size={11} />} {badge.label}
+                      {badge.label}
                     </span>
                   </td>
                   <td style={{ padding: '1.25rem 1.5rem' }}>
                     <div style={{ fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <Building size={16} /> {req.company_name || 'Corporación'}
+                      <Building size={16} /> {cleanDisplayText(req.company_name) || 'Corporación'}
                     </div>
                     <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px' }}>
-                      <Briefcase size={14} /> {req.contact_name} ({req.contact_email})
+                      <Briefcase size={14} /> {cleanDisplayText(req.contact_name)} ({req.contact_email})
                     </div>
                   </td>
                   <td style={{ padding: '1.25rem 1.5rem', fontWeight: 600, color: 'var(--text-primary)' }}>

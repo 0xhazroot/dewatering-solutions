@@ -2,7 +2,27 @@ import { useState, useEffect, useCallback } from 'react';
 import DashboardLayout from '../../components/DashboardLayout.jsx';
 import api from '../../services/api.js';
 import Swal from 'sweetalert2';
-import { Mail, Phone, Building, Briefcase, Clock, Search, Filter, FileText, MessageCircle, Sparkles } from 'lucide-react';
+import { Mail, Phone, Building, Briefcase, Clock, Search, Filter, FileText, MessageCircle } from 'lucide-react';
+
+const SOURCE_LABELS = {
+  AI_AGENT: 'Chat Web',
+  CHAT_WEB: 'Chat Web',
+  WEB: 'Formulario Web',
+  TRAINING_WEB: 'Capacitaciones Web',
+  REFERRAL: 'Referido Comercial',
+  EVENT: 'Evento Minero',
+  WHATSAPP: 'WhatsApp',
+  RECOVERY: 'Soporte de Acceso'
+};
+
+const formatSourceLabel = (source) => SOURCE_LABELS[source] || 'Formulario Web';
+
+const cleanDisplayText = (value) =>
+  String(value || '')
+    .replace(/\s*\(vía Agente IA\)/gi, '')
+    .replace(/\s*\(Lead IA\)/gi, '')
+    .replace(/^\[Generado automáticamente por el Agente IA\]\s*/i, '')
+    .trim();
 
 const COLUMNS = [
   { id: 'NEW', label: 'Nuevo', color: '#3b82f6', bg: 'rgba(59,130,246,0.1)' },
@@ -89,7 +109,8 @@ const LeadsPage = () => {
       l.service_interest?.toLowerCase().includes(search.toLowerCase());
     const matchesSource =
       sourceFilter === 'ALL' ||
-      (sourceFilter === 'AI_AGENT' && l.source === 'AI_AGENT') ||
+      (sourceFilter === 'CHAT_WEB' && (l.source === 'AI_AGENT' || l.source === 'CHAT_WEB')) ||
+      (sourceFilter === 'WEB' && (l.source === 'WEB' || l.source === 'TRAINING_WEB')) ||
       (sourceFilter === 'URGENT' && (l.priority === 'URGENT' || l.priority === 'HIGH'));
     return matchesText && matchesSource;
   });
@@ -129,7 +150,7 @@ const LeadsPage = () => {
   };
 
   return (
-    <DashboardLayout title="Leads (Prospectos)" subtitle="Gestión comercial omnicanal (Web, Agente IA y WhatsApp Business)">
+    <DashboardLayout title="Leads (Prospectos)" subtitle="Gestión comercial de prospectos y seguimiento de oportunidades">
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1.5rem', gap: '1rem', flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', gap: '0.75rem', flex: 1, minWidth: '300px', flexWrap: 'wrap' }}>
           <div style={{ position: 'relative', flex: 1, minWidth: 240 }}>
@@ -152,8 +173,9 @@ const LeadsPage = () => {
               style={{ width: 'auto', minWidth: 185 }}
             >
               <option value="ALL">Todos los prospectos</option>
-              <option value="AI_AGENT">✨ Captados por Agente IA</option>
-              <option value="URGENT">🔥 Prioridad Alta / Urgente</option>
+              <option value="WEB">Formulario Web</option>
+              <option value="CHAT_WEB">Chat Web</option>
+              <option value="URGENT">Prioridad Alta / Urgente</option>
             </select>
           </div>
         </div>
@@ -208,7 +230,7 @@ const LeadsPage = () => {
                       style={{
                         backgroundColor: 'var(--bg-primary)',
                         padding: '1.15rem', borderRadius: 'var(--radius-md)',
-                        border: lead.source === 'AI_AGENT' ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)',
+                        border: '1px solid var(--border-color)',
                         cursor: 'grab', transition: 'transform 0.2s, box-shadow 0.2s',
                       }}
                       onMouseOver={e => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = 'var(--shadow-md)'; }}
@@ -218,15 +240,13 @@ const LeadsPage = () => {
                         <span style={{ fontSize: '0.73rem', fontWeight: 600, color: column.color, backgroundColor: column.bg, padding: '0.2rem 0.5rem', borderRadius: '4px' }}>
                           {lead.service_interest || 'General'}
                         </span>
-                        {lead.source === 'AI_AGENT' && (
-                          <span style={{ fontSize: '0.68rem', fontWeight: 700, color: '#fff', backgroundColor: 'var(--accent-primary)', padding: '0.18rem 0.45rem', borderRadius: '99px', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                            <Sparkles size={11} /> Agente IA
-                          </span>
-                        )}
+                        <span style={{ fontSize: '0.68rem', fontWeight: 600, color: 'var(--text-secondary)', backgroundColor: 'var(--bg-secondary)', padding: '0.18rem 0.5rem', borderRadius: '99px' }}>
+                          {formatSourceLabel(lead.source)}
+                        </span>
                       </div>
-                      <h4 style={{ fontSize: '0.98rem', marginBottom: '0.25rem', color: 'var(--text-primary)' }}>{lead.company_name || 'Empresa Sin Nombre'}</h4>
+                      <h4 style={{ fontSize: '0.98rem', marginBottom: '0.25rem', color: 'var(--text-primary)' }}>{cleanDisplayText(lead.company_name) || 'Empresa Sin Nombre'}</h4>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-secondary)', fontSize: '0.84rem', marginBottom: '0.75rem' }}>
-                        <Briefcase size={14} /> {lead.contact_name}
+                        <Briefcase size={14} /> {cleanDisplayText(lead.contact_name)}
                       </div>
 
                       <div style={{ borderTop: '1px dashed var(--border-color)', margin: '0.75rem 0 0 0', paddingTop: '0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -290,11 +310,11 @@ const LeadsPage = () => {
               <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem', flexWrap: 'wrap' }}>
                 <div style={{ flex: 1, minWidth: '200px' }}>
                   <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '0.2rem' }}>Empresa</p>
-                  <p style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}><Building size={16}/> {selectedLead.company_name || 'No especificado'}</p>
+                  <p style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}><Building size={16}/> {cleanDisplayText(selectedLead.company_name) || 'No especificado'}</p>
                 </div>
                 <div style={{ flex: 1, minWidth: '200px' }}>
                   <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '0.2rem' }}>Contacto</p>
-                  <p style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}><Briefcase size={16}/> {selectedLead.contact_name}</p>
+                  <p style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}><Briefcase size={16}/> {cleanDisplayText(selectedLead.contact_name)}</p>
                 </div>
               </div>
 
@@ -316,14 +336,14 @@ const LeadsPage = () => {
                 </div>
                 <div>
                   <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '0.2rem' }}>Canal de Origen</p>
-                  <span className="badge" style={{ backgroundColor: 'var(--accent-light)', color: 'var(--accent-primary)' }}>{selectedLead.source || 'WEB'}</span>
+                  <span className="badge" style={{ backgroundColor: 'var(--accent-light)', color: 'var(--accent-primary)' }}>{formatSourceLabel(selectedLead.source)}</span>
                 </div>
               </div>
 
               <div style={{ marginBottom: '1.5rem' }}>
                 <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>Mensaje / Requerimiento</p>
                 <div style={{ padding: '1rem', backgroundColor: 'var(--bg-primary)', borderRadius: 'var(--radius-md)', fontSize: '0.9rem', lineHeight: 1.6 }}>
-                  {selectedLead.message || <i>El cliente no dejó un mensaje.</i>}
+                  {cleanDisplayText(selectedLead.message) || <i>El cliente no dejó un mensaje.</i>}
                 </div>
               </div>
 

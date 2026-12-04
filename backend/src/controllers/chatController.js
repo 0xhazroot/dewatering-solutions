@@ -227,8 +227,8 @@ async function detectAndRunQuotationAgent(userMessage, currentUserId = null, cal
 
   const contactEmail = emailMatch ? emailMatch[0] : 'ingenieria.planta@corporacion-minera.pe';
   const contactPhone = phoneMatch ? phoneMatch[0].replace(/\s+/g, '') : '+51956710062';
-  const companyName = companyMatch ? companyMatch[1].trim() : 'Compañía Minera Corporativa (vía Agente IA)';
-  const contactName = 'Superintendente de Planta (Lead IA)';
+  const companyName = companyMatch ? companyMatch[1].trim() : 'Cliente Corporativo (Chat Web)';
+  const contactName = 'Contacto Comercial';
 
   const quantityMatch = msg.match(/(\d+)\s*(?:unidades|equipos|filtros|bombas)/);
   const quantity = quantityMatch ? Math.min(Math.max(parseInt(quantityMatch[1], 10), 1), 10) : 1;
@@ -245,9 +245,9 @@ async function detectAndRunQuotationAgent(userMessage, currentUserId = null, cal
     contact_phone: contactPhone,
     company_name: companyName,
     company_sector: 'Minería e Industria',
-    source: 'AI_AGENT',
+    source: 'CHAT_WEB',
     service_interest: selectedProduct.name,
-    message: `[Generado automáticamente por el Agente IA] Solicitud de cotización para ${quantity}x ${selectedProduct.name}. Consulta original: "${userMessage}"`,
+    message: `Solicitud de cotización para ${quantity}x ${selectedProduct.name}. Consulta: "${userMessage}"`,
     priority: 'URGENT'
   });
 
