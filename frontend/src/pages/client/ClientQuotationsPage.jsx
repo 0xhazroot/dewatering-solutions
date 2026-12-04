@@ -4,7 +4,7 @@ import { Download, CheckCircle, XCircle, Clock } from 'lucide-react';
 import Swal from 'sweetalert2';
 import api from '../../services/api.js';
 
-const ACTIONABLE_STATUSES = new Set(['SENT', 'DRAFT', 'VIEWED', 'PENDING']);
+const ACTIONABLE_STATUSES = new Set(['SENT', 'VIEWED', 'PENDING']);
 
 const ClientQuotationsPage = () => {
   const [quotations, setQuotations] = useState([]);
@@ -67,7 +67,7 @@ const ClientQuotationsPage = () => {
   const handleDownload = async (q) => {
     Swal.fire({
       title: 'Generando PDF Oficial...',
-      text: 'Verificando firma y sello QR...',
+      text: 'Preparando la descarga de tu cotización…',
       icon: 'info',
       showConfirmButton: false,
       allowOutsideClick: false,

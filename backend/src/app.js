@@ -32,7 +32,18 @@ app.use(express.urlencoded({ limit: '15mb', extended: true }));
 app.use(morgan('dev'));
 
 // Servir respaldos locales si aplica
-app.use('/uploads', express.static(LOCAL_UPLOADS_DIR));
+app.use('/uploads', (req, res, next) => {
+  let segments;
+  try {
+    segments = decodeURIComponent(req.path).toLowerCase().split(/[\\/]+/);
+  } catch {
+    return res.sendStatus(400);
+  }
+  if (segments.some(segment => ['documents', 'ai-training'].includes(segment.replace(/[. ]+$/, '')))) {
+    return res.sendStatus(404);
+  }
+  next();
+}, express.static(LOCAL_UPLOADS_DIR));
 
 // ==================== RUTAS ====================
 app.use('/api/auth', authRoutes);
@@ -49,6 +60,8 @@ app.use('/api/ai', aiRoutes);
 app.use('/api/stores', storeRoutes);
 
 // Health Check con telemetría real de BD y AWS S3
+app.get('/api/live', (_req, res) => res.json({ status: 'ok' }));
+
 app.get('/api/health', async (_req, res) => {
   let dbStatus = 'connected';
   try {
@@ -59,8 +72,8 @@ app.get('/api/health', async (_req, res) => {
   } catch (_) {
     dbStatus = 'degraded';
   }
-  res.status(200).json({
-    status: 'ok',
+  res.status(dbStatus === 'degraded' ? 503 : 200).json({
+    status: dbStatus === 'degraded' ? 'degraded' : 'ok',
     message: 'Dewatering Solutions API is running.',
     version: '1.1.0',
     database: dbStatus,

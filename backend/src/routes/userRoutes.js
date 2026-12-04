@@ -9,6 +9,7 @@ router.use(requireAuth);
 
 router.get('/', requireRole(['SUPER_ADMIN']), userCtrl.getAll);
 router.get('/stats', requireRole(['SUPER_ADMIN', 'OPERATOR']), userCtrl.getStats);
+router.get('/clients', requireRole(['SUPER_ADMIN', 'OPERATOR']), userCtrl.getClients);
 router.get('/:id', requireRole(['SUPER_ADMIN']), userCtrl.getById);
 router.post('/', requireRole(['SUPER_ADMIN']), userCtrl.create);
 router.put('/:id', requireRole(['SUPER_ADMIN']), userCtrl.update);

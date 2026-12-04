@@ -1,51 +1,10 @@
 import { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import DashboardLayout from '../../components/DashboardLayout.jsx';
 import { FileText, Download, FileArchive, Search, Filter, ShieldCheck, Activity } from 'lucide-react';
 import Swal from 'sweetalert2';
 import api from '../../services/api.js';
-
-const FALLBACK_DOCUMENTS = [
-  {
-    id: 'DOC-2025-210',
-    downloadCode: 'DOC-2025-210',
-    title: 'Dossier de Calidad ISO 9001 — Overhaul Filtro Prensa FPA-1500',
-    project: 'PRJ-2025-089',
-    type: 'Dossier Final (Data Book)',
-    date: '15/12/2025',
-    size: '4.5 MB',
-    category: 'dossier'
-  },
-  {
-    id: 'DOC-2026-101',
-    downloadCode: 'DOC-2026-101',
-    title: 'Reporte Metalúrgico de Reología y Sedimentación MCR',
-    project: 'PRJ-2026-041',
-    type: 'Reporte Técnico',
-    date: '05/06/2026',
-    size: '2.1 MB',
-    category: 'technical'
-  },
-  {
-    id: 'DOC-2026-088',
-    downloadCode: 'DOC-2026-088',
-    title: 'Certificado de Garantía (24 Meses) — Placas Filtrantes PPH',
-    project: 'Suministro Lote 45',
-    type: 'Certificado de Calidad',
-    date: '28/05/2026',
-    size: '1.1 MB',
-    category: 'quality'
-  },
-  {
-    id: 'DOC-2026-052',
-    downloadCode: 'DOC-2026-052',
-    title: 'Manual Técnico de Operación y Mantenimiento Industrial',
-    project: 'PRJ-2026-041',
-    type: 'Manual de Equipo',
-    date: '15/05/2026',
-    size: '6.4 MB',
-    category: 'manual'
-  }
-];
+import { downloadDocument } from '../../services/downloadDocument.js';
 
 function mapDbDocCategory(doc) {
   const titleLower = (doc.title || '').toLowerCase();
@@ -57,8 +16,10 @@ function mapDbDocCategory(doc) {
 }
 
 const ClientDocumentsPage = () => {
-  const [documents, setDocuments] = useState(FALLBACK_DOCUMENTS);
-  const [searchTerm, setSearchTerm] = useState('');
+  const [documents, setDocuments] = useState([]);
+  const [loadState, setLoadState] = useState('loading');
+  const [searchParams] = useSearchParams();
+  const [searchTerm, setSearchTerm] = useState(() => searchParams.get('proyecto') || '');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [downloadingId, setDownloadingId] = useState(null);
 
@@ -68,25 +29,25 @@ const ClientDocumentsPage = () => {
       .then(res => {
         if (!active) return;
         const rows = res.data?.documents || [];
-        if (rows.length > 0) {
-          const mapped = rows.map(r => {
-            const cat = mapDbDocCategory(r);
-            const sizeMb = r.file_size ? `${(Number(r.file_size) / (1024 * 1024)).toFixed(1)} MB` : '1.8 MB';
-            return {
-              id: String(r.id),
-              downloadCode: String(r.id),
-              title: r.title,
-              project: r.project_number || r.project_title || 'Documentación Corporativa',
-              type: cat === 'dossier' ? 'Dossier Final (Data Book)' : cat === 'quality' ? 'Certificado QA/QC' : cat === 'manual' ? 'Manual Técnico' : 'Reporte de Ingeniería',
-              date: r.created_at ? new Date(r.created_at).toLocaleDateString('es-PE') : '—',
-              size: sizeMb,
-              category: cat
-            };
-          });
-          setDocuments(mapped);
-        }
+        const mapped = rows.map(r => {
+          const cat = mapDbDocCategory(r);
+          const sizeMb = r.file_size ? `${(Number(r.file_size) / (1024 * 1024)).toFixed(1)} MB` : '—';
+          return {
+            id: String(r.id),
+            downloadCode: String(r.id),
+            extension: r.file_type || 'pdf',
+            title: r.title,
+            project: r.project_number || r.project_title || 'Documentación Corporativa',
+            type: cat === 'dossier' ? 'Dossier Final (Data Book)' : cat === 'quality' ? 'Certificado QA/QC' : cat === 'manual' ? 'Manual Técnico' : 'Reporte de Ingeniería',
+            date: r.created_at ? new Date(r.created_at).toLocaleDateString('es-PE') : '—',
+            size: sizeMb,
+            category: cat
+          };
+        });
+        setDocuments(mapped);
+        setLoadState('loaded');
       })
-      .catch(() => {});
+      .catch(() => { if (active) setLoadState('error'); });
     return () => { active = false; };
   }, []);
 
@@ -105,7 +66,7 @@ const ClientDocumentsPage = () => {
     try {
       Swal.fire({
         title: 'Preparando Documento...',
-        html: `Verificando integridad SHA-256 y sello ISO 9001:<br><b>${doc.title}</b>`,
+        text: `Preparando descarga del documento oficial: ${doc.title}`,
         icon: 'info',
         showConfirmButton: false,
         timer: 1100,
@@ -113,21 +74,11 @@ const ClientDocumentsPage = () => {
         color: 'var(--text-primary)'
       });
 
-      const response = await api.get(`/documents/${doc.downloadCode}/pdf`, { responseType: 'blob' });
-      const blob = new Blob([response.data], { type: response.headers['content-type'] || 'application/pdf' });
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      const cleanTitle = doc.title.replace(/[^a-zA-Z0-9_-]/g, '_');
-      a.download = `${doc.id}_${cleanTitle}.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      window.URL.revokeObjectURL(url);
-      a.remove();
+      await downloadDocument(doc.downloadCode, doc.title, doc.extension);
 
       Swal.fire({
         title: '¡Descarga Completa!',
-        text: `El documento oficial se ha descargado correctamente en formato PDF.`,
+        text: `El documento está listo.`,
         icon: 'success',
         timer: 2000,
         showConfirmButton: false,
@@ -157,7 +108,9 @@ const ClientDocumentsPage = () => {
   });
 
   return (
-    <DashboardLayout title="Mis Documentos" subtitle="Repositorio seguro de Dossieres ISO 9001, certificados y reportes técnicos">
+    <DashboardLayout title="Mis Documentos" subtitle="Entregables de tus proyectos, certificados y reportes técnicos">
+      {loadState === 'loading' && <p role="status">Cargando documentos…</p>}
+      {loadState === 'error' && <p role="alert">No se pudieron cargar los documentos. Intenta nuevamente.</p>}
       <div style={{ display: 'flex', gap: '1rem', marginBottom: '2rem', flexWrap: 'wrap' }}>
         <div style={{ flex: 1, minWidth: '280px', position: 'relative' }}>
           <Search size={18} style={{ position: 'absolute', left: '1rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary)' }} />
@@ -245,14 +198,14 @@ const ClientDocumentsPage = () => {
                       fontWeight: doc.category === 'dossier' ? 600 : 500
                     }}
                   >
-                    <Download size={16} /> {downloadingId === doc.id ? 'Descargando...' : (doc.category === 'dossier' ? 'Bajar Dossier PDF' : 'Bajar PDF')}
+                    <Download size={16} /> {downloadingId === doc.id ? 'Descargando...' : (doc.category === 'dossier' ? 'Descargar dossier' : 'Descargar')}
                   </button>
                 </td>
               </tr>
             )) : (
               <tr>
                 <td colSpan={5} style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
-                  No se encontraron documentos que coincidan con el filtro aplicado.
+                  {loadState === 'loaded' ? 'No se encontraron documentos que coincidan con el filtro aplicado.' : '—'}
                 </td>
               </tr>
             )}

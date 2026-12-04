@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router-dom';
 import { useState } from 'react';
 import { Phone, Mail, MapPin, Clock, Send, MessageCircle } from 'lucide-react';
 import Swal from 'sweetalert2';
@@ -6,7 +7,17 @@ import api from '../../services/api.js';
 const INITIAL = { contact_name: '', contact_email: '', contact_phone: '', company_name: '', company_sector: 'Minería', service_interest: 'Filtración', message: '' };
 
 const ContactoPage = () => {
-  const [form, setForm] = useState(INITIAL);
+  const [searchParams] = useSearchParams();
+  const equipment = searchParams.get('equipo')?.trim().slice(0, 180);
+  const service = searchParams.get('servicio')?.trim().slice(0, 180);
+  const interest = equipment || service;
+  const [form, setForm] = useState(() => ({
+    ...INITIAL,
+    ...(interest ? {
+      service_interest: equipment ? 'Suministro de Equipos' : 'Servicios de ingeniería',
+      message: equipment ? `Solicito una cotización para ${equipment}.` : `Solicito información sobre ${service}.`
+    } : {})
+  }));
   const [sending, setSending] = useState(false);
 
   const update = (k) => (e) => setForm({ ...form, [k]: e.target.value });
@@ -84,7 +95,7 @@ const ContactoPage = () => {
             <div className="input-group">
               <label className="input-label">Servicio de interés</label>
               <select className="input-control" value={form.service_interest} onChange={update('service_interest')}>
-                <option>Filtración</option><option>Espesamiento</option><option>Ensayos de Laboratorio</option><option>Pilotaje en Planta</option><option>Suministro de Equipos</option><option>Montaje y Overhaul</option>
+                <option>Filtración</option><option>Espesamiento</option><option>Ensayos de Laboratorio</option><option>Pilotaje en Planta</option><option>Suministro de Equipos</option><option>Montaje y Overhaul</option><option>Servicios de ingeniería</option>
               </select>
             </div>
           </div>

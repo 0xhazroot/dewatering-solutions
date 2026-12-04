@@ -1,10 +1,14 @@
-import express from 'express';
-import { chatWithBot, submitChatFeedback } from '../controllers/chatController.js';
+import { Router } from 'express';
+import { chatWithBot, getPrivateChatHistory, requireChatAccount, submitChatFeedback } from '../controllers/chatController.js';
+import { requireAuth } from '../middlewares/authMiddleware.js';
+import { requireRole } from '../middlewares/rbacMiddleware.js';
 
-const router = express.Router();
+const router = Router();
+const privateAccess = [requireAuth, requireRole(['SUPER_ADMIN', 'OPERATOR', 'CLIENT']), requireChatAccount];
 
-// Ruta pública: Todos los visitantes pueden hablar con el Agente IA y enviar feedback RLHF
 router.post('/', chatWithBot);
-router.post('/feedback', submitChatFeedback);
+router.post('/private', ...privateAccess, chatWithBot);
+router.get('/private/history', ...privateAccess, getPrivateChatHistory);
+router.post('/private/feedback', ...privateAccess, submitChatFeedback);
 
 export default router;

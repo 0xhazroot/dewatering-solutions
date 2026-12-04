@@ -1,7 +1,7 @@
 import { query } from '../config/db.js';
 
 class LeadModel {
-  async create(lead) {
+  async create(lead, run = query) {
     const {
       contact_name, contact_email, contact_phone, company_name,
       company_sector, source, service_interest, message, priority
@@ -12,7 +12,7 @@ class LeadModel {
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
       RETURNING *;
     `;
-    const result = await query(sql, [
+    const result = await run(sql, [
       contact_name, contact_email, contact_phone || null,
       company_name || null, company_sector || null,
       source || 'WEB', service_interest || null, message || null,

@@ -1,10 +1,20 @@
 import crypto from 'crypto';
-import jwt from 'jsonwebtoken';
+import { pipeline } from 'node:stream/promises';
+import { requireAuth } from '../middlewares/authMiddleware.js';
+import userModel from '../models/userModel.js';
+import projectModel from '../models/projectModel.js';
 import documentModel from '../models/documentModel.js';
 import auditService from '../services/auditService.js';
-import { uploadFileBuffer, resolveDownloadUrl, deleteStoredFile } from '../config/storage.js';
+import { uploadFileBuffer, resolveDownloadUrl, deleteStoredFile, openStoredFile } from '../config/storage.js';
 import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
+
+function canReadDocument(doc, user) {
+  return doc.is_public ||
+    ['SUPER_ADMIN', 'OPERATOR'].includes(user?.role) ||
+    (user?.role === 'CLIENT' && doc.client_id != null &&
+      String(doc.client_id) === String(user.userId));
+}
 
 export const create = async (req, res, next) => {
   try {
@@ -25,6 +35,11 @@ export const uploadDocumentFile = async (req, res, next) => {
       return res.status(400).json({ error: 'Debe adjuntar un archivo.' });
     }
 
+    const projectId = req.body.project_id ? Number(req.body.project_id) : null;
+    if (req.body.project_id && (!Number.isSafeInteger(projectId) || projectId < 1 || !await projectModel.findById(projectId))) {
+      return res.status(400).json({ error: 'Seleccione un proyecto válido.' });
+    }
+
     const uploadRes = await uploadFileBuffer({
       folder: 'documents',
       originalName: file.originalname,
@@ -35,15 +50,19 @@ export const uploadDocumentFile = async (req, res, next) => {
     const ext = (file.originalname.split('.').pop() || 'pdf').toLowerCase();
     const doc = await documentModel.create({
       title: req.body.title || file.originalname,
-      description: req.body.description || 'Documento técnico respaldado en AWS S3',
+      description: req.body.description || null,
       category: req.body.category || 'DATASHEET',
       file_url: uploadRes.fileUrl,
+      content_sha256: crypto.createHash('sha256').update(file.buffer).digest('hex'),
       file_size: file.size,
       file_type: ext,
       is_public: req.body.is_public === 'true' || req.body.is_public === true,
-      project_id: req.body.project_id ? Number(req.body.project_id) : null,
+      project_id: projectId,
       product_id: req.body.product_id ? Number(req.body.product_id) : null,
       uploaded_by: req.user.userId
+    }).catch(async error => {
+      await deleteStoredFile(uploadRes.fileUrl);
+      throw error;
     });
 
     await auditService.log(req, 'UPLOAD', 'DOCUMENT', doc.id, null, {
@@ -82,12 +101,7 @@ export const getById = async (req, res, next) => {
   try {
     const doc = await documentModel.findById(req.params.id);
     if (!doc) return res.status(404).json({ error: 'Documento no encontrado.' });
-    if (
-      req.user?.role === 'CLIENT' &&
-      !doc.is_public &&
-      doc.client_id &&
-      String(doc.client_id) !== String(req.user.userId)
-    ) {
+    if (!canReadDocument(doc, req.user)) {
       return res.status(403).json({ error: 'No tiene permisos para ver este documento.' });
     }
     res.json({ document: doc });
@@ -117,10 +131,17 @@ export const remove = async (req, res, next) => {
 
 export const download = async (req, res, next) => {
   try {
-    const doc = await documentModel.incrementDownload(req.params.id);
+    const doc = await documentModel.findById(req.params.id);
     if (!doc) return res.status(404).json({ error: 'Documento no encontrado.' });
-    const signedUrl = await resolveDownloadUrl(doc.file_url);
-    res.json({ document: doc, downloadUrl: signedUrl });
+    if (!canReadDocument(doc, req.user)) {
+      return res.status(403).json({ error: 'No tiene permisos para descargar este documento.' });
+    }
+    const downloadUrl = doc.file_url?.startsWith('/uploads/documents/')
+      ? `/api/documents/${doc.id}/pdf`
+      : await resolveDownloadUrl(doc.file_url);
+    await documentModel.incrementDownload(doc.id);
+    await auditService.log(req, 'DOWNLOAD', 'DOCUMENT', doc.id);
+    res.json({ document: doc, downloadUrl });
   } catch (error) { next(error); }
 };
 
@@ -146,38 +167,33 @@ export const downloadPDF = async (req, res, next) => {
       }
     }
 
-    // Si es un documento privado en BD, exigir token válido
     if (docRecord && !docRecord.is_public) {
-      const authHeader = req.headers.authorization;
-      const secret = process.env.JWT_SECRET;
-      if (!authHeader?.startsWith('Bearer ') || !secret) {
-        return res.status(401).json({ error: 'Autenticación requerida para descargar este documento privado.' });
+      let authenticated = false;
+      requireAuth(req, res, () => { authenticated = true; });
+      if (!authenticated) return;
+      const account = await userModel.findById(req.user.userId);
+      if (!account?.is_active || account.role !== req.user.role ||
+          !canReadDocument(docRecord, req.user)) {
+        return res.status(403).json({ error: 'No tiene autorización sobre este documento.' });
       }
-      try {
-        const decoded = jwt.verify(authHeader.split(' ')[1], secret);
-        if (
-          decoded.role === 'CLIENT' &&
-          docRecord.client_id &&
-          String(docRecord.client_id) !== String(decoded.userId)
-        ) {
-          return res.status(403).json({ error: 'No tiene autorización sobre este dossier privado.' });
-        }
-      } catch (_) {
-        return res.status(401).json({ error: 'Token de sesión inválido o expirado.' });
-      }
+      res.set('Cache-Control', 'private, no-store');
     } else if (!docRecord && !KNOWN_TEMPLATE_CODES.has(docId)) {
       return res.status(404).json({ error: 'Código de documento no reconocido.' });
     }
 
     if (docRecord) {
+      const stored = await openStoredFile(docRecord.file_url);
       await documentModel.incrementDownload(docRecord.id).catch(() => {});
-
-      // Si el registro apunta a un archivo real en AWS S3 o en /uploads, redirigir a la URL pre-firmada
-      if (docRecord.file_url && (docRecord.file_url.startsWith('s3://') || docRecord.file_url.startsWith('/uploads/'))) {
-        const resolvedUrl = await resolveDownloadUrl(docRecord.file_url);
-        if (resolvedUrl) {
-          return res.redirect(resolvedUrl);
+      await auditService.log(req, 'DOWNLOAD', 'DOCUMENT', docRecord.id);
+      if (stored) {
+        const extension = /^[a-z0-9]{1,10}$/i.test(docRecord.file_type) ? docRecord.file_type : 'bin';
+        res.attachment(`documento-${docRecord.id}.${extension}`);
+        if (docRecord.content_sha256) {
+          const digest = Buffer.from(docRecord.content_sha256, 'hex').toString('base64');
+          res.set('Content-Digest', `sha-256=:${digest}:`);
         }
+        if (stored.size != null) res.set('Content-Length', String(stored.size));
+        return await pipeline(stored.stream, res);
       }
     }
 
@@ -214,7 +230,6 @@ export const downloadPDF = async (req, res, next) => {
       : `Ficha_Tecnica_${docId}.pdf`;
 
     // Pre-generar código QR antes de iniciar el stream HTTP (evita ERR_HTTP_HEADERS_SENT)
-    const dossierIntegrityHash = crypto.createHash('sha256').update(String(docId) + '-DOSSIER-TURNOVER-ISO9001').digest('hex');
     let qrBuffer = null;
     if (isDossier) {
       try {
@@ -223,9 +238,9 @@ export const downloadPDF = async (req, res, next) => {
           dossier_id: 'DOS-CAL-2025-089-REV0',
           proyecto: docRecord?.project_number || 'PRJ-2025-089',
           equipo: 'Filtro Prensa FPA-1500',
-          estado: 'CONFORME_LIBERADO_100%',
+          estado: 'EJEMPLO',
           fecha: '2025-12-15',
-          hash_sha256: dossierIntegrityHash,
+          demostracion: true,
           emisor: 'Dewatering Solutions S.A.C. - ISO 9001:2015'
         });
         qrBuffer = await QRCode.toBuffer(qrPayload, { width: 90, margin: 1 });
@@ -242,6 +257,7 @@ export const downloadPDF = async (req, res, next) => {
     });
 
     doc.pipe(res);
+    doc.fontSize(8).font('Helvetica-Bold').fillColor('#991b1b').text('DEMOSTRACIÓN · DATOS FICTICIOS', 40, 24, { width: 515, align: 'center' });
 
     if (isDossier) {
       doc.rect(40, 36, 515, 6).fill('#0284c7');
@@ -287,13 +303,13 @@ export const downloadPDF = async (req, res, next) => {
       doc.font('Helvetica').text('Prueba continua 168 hrs (7 días)', 410, metaY + 52);
 
       doc.font('Helvetica-Bold').text('Dictamen QA/QC:', 320, metaY + 66);
-      doc.font('Helvetica-Bold').fillColor('#15803d').text('CONFORME Y APROBADO 100%', 410, metaY + 66);
+      doc.font('Helvetica-Bold').fillColor('#15803d').text('RESULTADO SIMULADO', 410, metaY + 66);
 
       const sec1Y = 236;
       doc.fontSize(9.5).font('Helvetica-Bold').fillColor('#0f172a').text('1. RESUMEN EJECUTIVO Y ALCANCE DE LA LIBERACIÓN', 40, sec1Y);
       doc.rect(40, sec1Y + 12, 515, 38).fill('#f1f5f9');
       doc.fontSize(7.5).font('Helvetica').fillColor('#334155').text(
-        'El presente Dossier de Calidad certifica la culminación satisfactoria del Overhaul Integral del Filtro Prensa FPA-1500 (Tag 0310-FL-002). ' +
+        'Este ejemplo de Dossier de Calidad ilustra el registro de un Overhaul Integral del Filtro Prensa FPA-1500 (Tag 0310-FL-002). ' +
         'Se verificaron las tolerancias dimensionales, ensayos no destructivos de componentes críticos, hermeticidad del cilindro hidráulico a 16 bar, ' +
         'instalación de 120 placas filtrantes de polipropileno virgen y rendimiento metalúrgico con pulpa de mineral real alcanzando una humedad de queque de 12.8% w/w.',
         48, sec1Y + 16, { width: 500, align: 'justify', lineGap: 1.5 }
@@ -410,8 +426,8 @@ export const downloadPDF = async (req, res, next) => {
       doc.fontSize(7.5).font('Helvetica-Bold').fillColor('#0369a1').text('SUPERINTENDENCIA DE PLANTA', 395, boxY + 6, { align: 'center', width: boxW - 10 });
       doc.fontSize(6.5).font('Helvetica').fillColor('#64748b').text('UNIDAD MINERA TITULAR', 395, boxY + 16, { align: 'center', width: boxW - 10 });
       doc.moveTo(405, boxY + 60).lineTo(540, boxY + 60).strokeColor('#94a3b8').lineWidth(1).stroke();
-      doc.fontSize(7).font('Helvetica-Bold').fillColor('#0f172a').text('Ing. Marco Villegas P.', 395, boxY + 64, { align: 'center', width: boxW - 10 });
-      doc.fontSize(6.5).font('Helvetica').fillColor('#475569').text('Superintendente de Filtrado y Relaves\nReg. CIP N° 167332', 395, boxY + 74, { align: 'center', width: boxW - 10 });
+      doc.fontSize(7).font('Helvetica-Bold').fillColor('#0f172a').text('Responsable de ejemplo', 395, boxY + 64, { align: 'center', width: boxW - 10 });
+      doc.fontSize(6.5).font('Helvetica').fillColor('#475569').text('Superintendente de Filtrado y Relaves\n', 395, boxY + 74, { align: 'center', width: boxW - 10 });
 
       const sec5Y = boxY + boxH + 16;
       doc.rect(40, sec5Y, 515, 90).fillAndStroke('#f8fafc', '#e2e8f0');
@@ -420,14 +436,12 @@ export const downloadPDF = async (req, res, next) => {
         doc.image(qrBuffer, 50, sec5Y + 8, { width: 74 });
       }
 
-      doc.fontSize(8.5).font('Helvetica-Bold').fillColor('#0f172a').text('VERIFICACIÓN DIGITAL Y TRAZABILIDAD CRIPTOGRÁFICA', 135, sec5Y + 10);
+      doc.fontSize(8.5).font('Helvetica-Bold').fillColor('#0f172a').text('REFERENCIA DE DEMOSTRACIÓN', 135, sec5Y + 10);
       doc.fontSize(7).font('Helvetica').fillColor('#475569');
-      doc.text('Este documento cuenta con firma y certificación digital respaldada en AWS S3 & Portal Dewatering Cloud.', 135, sec5Y + 22);
-      doc.text('Escanee el código QR desde cualquier dispositivo móvil o tablet industrial para verificar en tiempo real la validez del Turnover Package.', 135, sec5Y + 32, { width: 405 });
+      doc.text('Plantilla con datos ficticios para la exposición académica.', 135, sec5Y + 22);
+      doc.text('El QR contiene la referencia de esta plantilla.', 135, sec5Y + 32, { width: 405 });
 
-      doc.font('Helvetica-Bold').text('Hash de Integridad SHA-256:', 135, sec5Y + 54);
-      doc.fontSize(6.5).font('Courier').fillColor('#0284c7').text(dossierIntegrityHash, 135, sec5Y + 64);
-      doc.fontSize(6.5).font('Helvetica').fillColor('#64748b').text('Válido para auditorías de cumplimiento minero OSINERGMIN / OEFA / ISO 9001:2015.', 135, sec5Y + 74);
+      doc.fontSize(6.5).font('Helvetica').fillColor('#64748b').text('Uso académico. Los protocolos reales se adjuntan como evidencia del proyecto.', 135, sec5Y + 74);
 
       doc.fontSize(7).font('Helvetica').fillColor('#94a3b8').text('Dewatering Solutions S.A.C. — Av. Javier Prado Este 492, San Isidro, Lima | WhatsApp: +51 956 710 062', 40, 755, { align: 'center', width: 515 });
     } else if (isReologia) {

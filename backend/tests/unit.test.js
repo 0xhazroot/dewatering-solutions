@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import jwt from 'jsonwebtoken';
-import 'dotenv/config';
+import './testEnvironment.js';
 
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test_jwt_secret_unit_2026';
 process.env.AWS_S3_BUCKET = '';

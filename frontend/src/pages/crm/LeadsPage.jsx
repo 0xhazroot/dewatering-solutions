@@ -1,3 +1,5 @@
+import { useAuth } from '../../context/AuthContext.jsx';
+import FormDialog from '../../components/FormDialog.jsx';
 import { useState, useEffect, useCallback } from 'react';
 import DashboardLayout from '../../components/DashboardLayout.jsx';
 import api from '../../services/api.js';
@@ -46,6 +48,10 @@ const buildLeadWhatsAppUrl = (lead) => {
 };
 
 const LeadsPage = () => {
+  const { primaryRole } = useAuth();
+  const [showCreate, setShowCreate] = useState(false);
+  const [savingLead, setSavingLead] = useState(false);
+  const [leadError, setLeadError] = useState('');
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -115,6 +121,40 @@ const LeadsPage = () => {
     return matchesText && matchesSource;
   });
 
+  const createLead = async event => {
+    event.preventDefault();
+    const values = Object.fromEntries(new FormData(event.currentTarget));
+    setSavingLead(true);
+    setLeadError('');
+    try {
+      const { data } = await api.post('/leads', values);
+      setLeads(items => [data.lead, ...items]);
+      setSourceFilter('ALL');
+      setSearch('');
+      setShowCreate(false);
+    } catch (error) {
+      setLeadError(error.response?.data?.error || 'No se pudo registrar el prospecto.');
+    } finally {
+      setSavingLead(false);
+    }
+  };
+
+  const deleteLead = async lead => {
+    const result = await Swal.fire({
+      title: '¿Eliminar prospecto?', text: lead.company_name || lead.contact_name,
+      icon: 'warning', showCancelButton: true, confirmButtonText: 'Eliminar', cancelButtonText: 'Cancelar'
+    });
+    if (!result.isConfirmed) return;
+    try {
+      await api.delete(`/leads/${lead.id}`);
+      setLeads(items => items.filter(item => item.id !== lead.id));
+      setSelectedLead(null);
+      setShowQuoteForm(false);
+    } catch (error) {
+      Swal.fire('No se pudo eliminar', error.response?.data?.error || 'Intenta nuevamente.', 'error');
+    }
+  };
+
   const handleSendQuote = async () => {
     if (!quoteTitle || !quoteAmount) return Swal.fire('Error', 'Ingrese título y monto', 'error');
     setIsQuoting(true);
@@ -150,7 +190,28 @@ const LeadsPage = () => {
   };
 
   return (
-    <DashboardLayout title="Leads (Prospectos)" subtitle="Gestión comercial de prospectos y seguimiento de oportunidades">
+    <DashboardLayout title="Tablero de Prospectos" subtitle="Gestión comercial de prospectos y seguimiento de oportunidades">
+      <div className="section-toolbar">
+        <button className="btn btn-primary" onClick={() => { setLeadError(''); setShowCreate(true); }}>+ Nuevo Prospecto</button>
+      </div>
+      {showCreate && <FormDialog title="Nuevo Prospecto" onClose={() => setShowCreate(false)} busy={savingLead}>
+        <form className="operations-form" onSubmit={createLead}>
+          <label>Empresa<input className="input-control" name="company_name" maxLength={200} required /></label>
+          <label>Contacto<input className="input-control" name="contact_name" maxLength={150} required /></label>
+          <label>Correo<input className="input-control" name="contact_email" type="email" maxLength={200} required /></label>
+          <label>Teléfono<input className="input-control" name="contact_phone" type="tel" maxLength={30} /></label>
+          <label>Equipo o servicio de interés<input className="input-control" name="service_interest" maxLength={200} /></label>
+          <label>Origen<select className="input-control" name="source">
+            <option value="REFERRAL">Referencia</option><option value="EVENT">Evento</option><option value="WEB">Formulario web</option>
+          </select></label>
+          <label>Prioridad<select className="input-control" name="priority" defaultValue="MEDIUM">
+            <option value="LOW">Baja</option><option value="MEDIUM">Media</option><option value="HIGH">Alta</option><option value="URGENT">Urgente</option>
+          </select></label>
+          <label>Mensaje<textarea className="input-control" name="message" rows={3} /></label>
+          {leadError && <p role="alert">{leadError}</p>}
+          <button className="btn btn-primary" disabled={savingLead}>{savingLead ? 'Guardando…' : 'Guardar prospecto'}</button>
+        </form>
+      </FormDialog>}
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1.5rem', gap: '1rem', flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', gap: '0.75rem', flex: 1, minWidth: '300px', flexWrap: 'wrap' }}>
           <div style={{ position: 'relative', flex: 1, minWidth: 240 }}>
@@ -373,6 +434,7 @@ const LeadsPage = () => {
               )}
 
               <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end', borderTop: '1px solid var(--border-color)', paddingTop: '1.5rem', flexWrap: 'wrap' }}>
+                {primaryRole === 'SUPER_ADMIN' && <button className="btn btn-ghost" onClick={() => deleteLead(selectedLead)}>Eliminar prospecto</button>}
                 <button className="btn btn-ghost" onClick={() => { setSelectedLead(null); setShowQuoteForm(false); }}>Cerrar</button>
                 {!showQuoteForm && (
                   <button className="btn" style={{ backgroundColor: 'var(--warning)', color: '#fff' }} onClick={() => setShowQuoteForm(true)}>

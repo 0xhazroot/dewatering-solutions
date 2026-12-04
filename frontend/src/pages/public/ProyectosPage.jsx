@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { MapPin, Award } from 'lucide-react';
 
 const ProyectosPage = () => {
+  const [country, setCountry] = useState('Todos');
   const proyectos = [
     {
       titulo: 'Planta de Filtrado de Relaves Chungar',
@@ -79,10 +81,15 @@ const ProyectosPage = () => {
 
       {/* GALERIA DE PROYECTOS */}
       <section style={{ padding: '4rem 5% 6rem', backgroundColor: 'var(--bg-primary)' }}>
-        <div style={{ maxWidth: '1200px', margin: '0 auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(350px, 1fr))', gap: '2.5rem' }}>
+        <div className="catalog-filters project-filters" aria-label="Filtrar proyectos por país">
+          {['Todos', 'Perú', 'Chile', 'Argentina'].map(option => (
+            <button type="button" key={option} aria-pressed={country === option} onClick={() => setCountry(option)}><MapPin size={16} />{option}</button>
+          ))}
+        </div>
+        <div className="catalog-grid project-filters">
           
-          {proyectos.map((proy, i) => (
-            <div key={i} className="card hover-float" style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+          {proyectos.filter(proyecto => country === 'Todos' || proyecto.pais === country).map(proy => (
+            <div key={proy.titulo} className="card hover-float" style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
               <div style={{ height: '220px', backgroundColor: 'var(--border-color)', position: 'relative' }}>
                 <img 
                   src={proy.img} 
@@ -102,8 +109,8 @@ const ProyectosPage = () => {
                 <h2 style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '0.5rem', lineHeight: 1.3 }}>
                   {proy.titulo}
                 </h2>
-                <h3 style={{ fontSize: '1rem', color: 'var(--text-secondary)', marginBottom: '1rem', fontWeight: 600 }}>
-                  Cliente: {proy.cliente}
+                <h3 style={{ fontSize: '1rem', color: 'var(--accent-primary)', marginBottom: '1rem', fontWeight: 750 }}>
+                  {proy.cliente}
                 </h3>
                 <p style={{ color: 'var(--text-secondary)', lineHeight: 1.6, margin: 0 }}>
                   {proy.desc}

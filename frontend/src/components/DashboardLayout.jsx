@@ -1,9 +1,10 @@
 import { Fragment, useEffect, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { ROLE_LABELS } from '../context/roleLabels.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import {
   LayoutDashboard, ShieldAlert, Users, Package, Store, FileText,
-  LogOut, Bell, Search, Kanban, Menu, X
+  LogOut, Bell, Search, Kanban, Menu, X, Briefcase
 } from 'lucide-react';
 import DewateringChatbot from './DewateringChatbot.jsx';
 
@@ -12,11 +13,12 @@ const navItems = [
     { label: 'Dashboard', icon: LayoutDashboard, path: '/dashboard' },
   ]},
   { section: 'CRM / Comercial', items: [
-    { label: 'Pipeline Kanban (Leads)', icon: Kanban, path: '/leads', roles: ['SUPER_ADMIN', 'OPERATOR'] },
+    { label: 'Tablero de Prospectos', icon: Kanban, path: '/leads', roles: ['SUPER_ADMIN', 'OPERATOR'] },
     { label: 'Solicitudes Web', icon: Users, path: '/admin/requests', roles: ['SUPER_ADMIN', 'OPERATOR'] },
     { label: 'Gestión Cotizaciones', icon: FileText, path: '/admin/quotations', roles: ['SUPER_ADMIN', 'OPERATOR'] },
   ]},
   { section: 'Operaciones', items: [
+    { label: 'Proyectos y Entregables', icon: Briefcase, path: '/admin/projects', roles: ['SUPER_ADMIN', 'OPERATOR'] },
     { label: 'Inventario', icon: Package, path: '/inventory', roles: ['SUPER_ADMIN', 'OPERATOR'] },
     { label: 'Sucursales', icon: Store, path: '/stores', roles: ['SUPER_ADMIN', 'OPERATOR'] },
   ]},
@@ -26,7 +28,7 @@ const navItems = [
     { label: 'Mis Documentos', icon: Package, path: '/client/documents', roles: ['CLIENT'] },
   ]},
   { section: 'Configuración', items: [
-    { label: 'Aprobación Clientes', icon: ShieldAlert, path: '/approvals', roles: ['SUPER_ADMIN'] },
+    { label: 'Solicitudes de Acceso', icon: ShieldAlert, path: '/approvals', roles: ['SUPER_ADMIN'] },
     { label: 'Auditoría', icon: ShieldAlert, path: '/audit', roles: ['SUPER_ADMIN'] },
     { label: 'Roles y Usuarios', icon: Users, path: '/roles', roles: ['SUPER_ADMIN'] },
   ]},
@@ -65,13 +67,13 @@ const DashboardLayout = ({ children, title, subtitle }) => {
   })).filter(group => group.items.length > 0);
 
   const flatAccessibleItems = [
-    ...filteredNavItems.flatMap(g => g.items),
-    { label: 'Mi Perfil y Seguridad MFA', path: '/profile', icon: Users }
+    ...filteredNavItems.flatMap(g => g.items.map(item => ({ ...item, section: g.section }))),
+    { label: 'Mi Perfil', section: 'Configuración', path: '/profile', icon: Users }
   ];
 
   const matchingRoutes = flatAccessibleItems.filter(it =>
     it.label.toLowerCase().includes(quickQuery.toLowerCase()) ||
-    it.path.toLowerCase().includes(quickQuery.toLowerCase())
+    it.section.toLowerCase().includes(quickQuery.toLowerCase())
   );
 
   const roleColors = {
@@ -121,7 +123,7 @@ const DashboardLayout = ({ children, title, subtitle }) => {
                   className={`sidebar-link ${location.pathname === item.path ? 'active' : ''}`}
                   onClick={() => handleNavigate(item.path)}
                 >
-                  <item.icon size={18}/> {item.label}
+                  <item.icon size={18} /> {item.label}
                 </button>
               ))}
             </Fragment>
@@ -153,11 +155,11 @@ const DashboardLayout = ({ children, title, subtitle }) => {
                 display: 'inline-flex', padding: '0.1rem 0.4rem', borderRadius: '100px',
                 fontSize: '0.65rem', fontWeight: 600,
                 backgroundColor: roleBadge.bg, color: roleBadge.color
-              }}>{primaryRole || 'Sin rol'}</span>
+              }}>{ROLE_LABELS[primaryRole] || 'Sin rol'}</span>
             </div>
           </div>
           <button className="sidebar-link" onClick={handleLogout} style={{ color: 'var(--danger)' }}>
-            <LogOut size={18}/> Cerrar Sesión
+            <LogOut size={18} /> Cerrar Sesión
           </button>
         </div>
       </aside>
@@ -185,7 +187,7 @@ const DashboardLayout = ({ children, title, subtitle }) => {
               onClick={() => { setShowQuickSearch(!showQuickSearch); setShowNotifications(false); }}
               style={{ width: 38, height: 38 }}
             >
-              <Search size={18}/>
+              <Search size={18} />
             </button>
             <button
               className="btn-ghost"
@@ -193,7 +195,7 @@ const DashboardLayout = ({ children, title, subtitle }) => {
               onClick={() => { setShowNotifications(!showNotifications); setShowQuickSearch(false); }}
               style={{ width: 38, height: 38, position: 'relative' }}
             >
-              <Bell size={18}/>
+              <Bell size={18} />
               <span style={{ position: 'absolute', top: 5, right: 5, width: 8, height: 8, borderRadius: '50%', background: 'var(--accent-gradient)' }}></span>
             </button>
 
@@ -205,10 +207,10 @@ const DashboardLayout = ({ children, title, subtitle }) => {
                 </div>
                 <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
                   <div style={{ padding: '0.6rem', borderRadius: 8, backgroundColor: 'var(--bg-secondary)' }}>
-                    ✅ <strong>Certificación ISO 9001:2015</strong> activa en emisión documental y cotizaciones QR.
+                    <strong>Certificación ISO 9001:2015</strong> activa en emisión documental y cotizaciones QR.
                   </div>
                   <div style={{ padding: '0.6rem', borderRadius: 8, backgroundColor: 'var(--bg-secondary)' }}>
-                    🤖 <strong>Ingeniero Virtual</strong> multimodal activo (PDF, Word, Excel e imágenes).
+                    <strong>Asistencia técnica</strong> disponible para consultas y revisión de archivos.
                   </div>
                 </div>
               </div>
@@ -239,7 +241,7 @@ const DashboardLayout = ({ children, title, subtitle }) => {
                 <input
                   autoFocus
                   className="input-control"
-                  placeholder="Ir a módulo (ej. Kanban, Cotizaciones, Inventario, Auditoría)..."
+                  placeholder="Buscar prospectos, cotizaciones, proyectos o auditoría…"
                   value={quickQuery}
                   onChange={e => setQuickQuery(e.target.value)}
                 />
@@ -255,7 +257,7 @@ const DashboardLayout = ({ children, title, subtitle }) => {
                     <span style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
                       <item.icon size={16} /> {item.label}
                     </span>
-                    <code style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{item.path}</code>
+                    <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{item.section}</span>
                   </button>
                 ))}
               </div>
@@ -266,7 +268,7 @@ const DashboardLayout = ({ children, title, subtitle }) => {
         <div className="page-content">{children}</div>
       </main>
 
-      <DewateringChatbot />
+      <DewateringChatbot key={user?.id} privateMode />
     </div>
   );
 };

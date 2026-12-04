@@ -2,19 +2,21 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight, ShieldCheck, Mail, Send, CheckCircle2,
-  Factory, Filter, Layers, Waves, Droplets, Target, Award
+  Factory, Target, Award
 } from 'lucide-react';
 import api from '../services/api.js';
 import HeroBackground from '../components/HeroBackground.jsx';
 
-function resolveHomeProductImg(product) {
-  if (Array.isArray(product.image_urls) && product.image_urls.length > 0) return product.image_urls[0];
-  const cat = (product.category || '').toLowerCase();
-  if (cat.includes('filtro')) return '/images/filtro-prensa.webp';
-  if (cat.includes('espesador')) return '/images/espesador-roytec.webp';
-  if (cat.includes('bomba')) return '/images/bomba-pemo.webp';
-  return '/images/centrifuga.webp';
-}
+import { productImage, serviceArea, serviceImage } from './public/catalog.js';
+
+const ENGINEERING_LINES = [
+  { title: 'Filtración a Presión', badge: 'Equipos', metric: 'Hasta 16 bar', image: 'filtro-prensa', to: '/productos?categoria=filtros-prensa' },
+  { title: 'Espesamiento de Alta Tasa', badge: 'Equipos', metric: '55–68% Cp', image: 'espesador-roytec', to: '/productos?categoria=espesadores' },
+  { title: 'Bombeo de Pulpas Abrasivas', badge: 'Equipos', metric: 'Hasta 70% sólidos', image: 'bomba-pemo', to: '/productos?categoria=bombas' },
+  { title: 'Laboratorio y Pilotaje en Planta', badge: 'Servicios', metric: 'ISO 9001', image: 'laboratorio', to: '/servicios?categoria=laboratorio' }
+];
+
+
 
 const HomePage = () => {
   const [services, setServices] = useState([]);
@@ -121,7 +123,22 @@ const HomePage = () => {
         </div>
       </section>
 
-      {/* 4. SECTION: SERVICIOS DESTACADOS */}
+      <section className="catalog-shell">
+        <h2>Líneas de Ingeniería y Categorías</h2>
+        <div className="engineering-grid">
+          {ENGINEERING_LINES.map(line => <Link to={line.to} className="engineering-card" key={line.title}>
+            <img src={`/images/${line.image}.webp`} loading="lazy" alt="" />
+            <div>
+              <span className="engineering-badge">{line.badge}</span>
+              <h3>{line.title}</h3>
+              <p>{line.metric}</p>
+              <ArrowRight size={20} aria-hidden="true" />
+            </div>
+          </Link>)}
+        </div>
+      </section>
+
+      {/* Servicios destacados */}
       <section id="servicios" style={{ padding: '6rem 5%', backgroundColor: 'var(--bg-secondary)' }}>
         <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
           <div style={{ textAlign: 'center', marginBottom: '4rem' }}>
@@ -133,22 +150,18 @@ const HomePage = () => {
           {loading ? (
             <div style={{ textAlign: 'center', padding: '3rem' }}>Cargando servicios...</div>
           ) : (
-            <div className="grid-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))' }}>
-              {services.map(service => {
-                const catName = (service.category_name || '').toLowerCase();
-                return (
-                  <Link to="/servicios" key={service.id} className="card hover-float" style={{ padding: '2rem', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', cursor: 'pointer' }}>
-                    <div style={{ width: 48, height: 48, borderRadius: '12px', background: 'var(--accent-light)', color: 'var(--accent-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '1.5rem' }}>
-                      {catName.includes('filtrac') ? <Filter size={24} /> :
-                       catName.includes('espesam') ? <Layers size={24} /> :
-                       catName.includes('flotac') ? <Waves size={24} /> : <Droplets size={24} />}
-                    </div>
-                    <h3 style={{ fontSize: '1.2rem', marginBottom: '0.75rem', fontWeight: 600, color: 'var(--text-primary)' }}>{service.name}</h3>
-                    <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.5, marginBottom: '1.5rem', flex: 1 }}>{service.short_description}</p>
-                    <span style={{ color: 'var(--accent-primary)', fontWeight: 600, fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '4px' }}>Ver detalles <ArrowRight size={14} /></span>
-                  </Link>
-                );
-              })}
+            <div className="catalog-grid">
+              {services.map(service => (
+                <Link to={`/servicios?categoria=${serviceArea(service).key}`} key={service.id} className="card catalog-card hover-float">
+                  <img src={serviceImage(service)} alt="" loading="lazy" />
+                  <div className="catalog-card-body">
+                    <span className="catalog-label">{service.category_name || serviceArea(service).label}</span>
+                    <h3>{service.name}</h3>
+                    <p>{service.short_description}</p>
+                    <span className="catalog-label">Ver servicios <ArrowRight size={15} /></span>
+                  </div>
+                </Link>
+              ))}
             </div>
           )}
           <div style={{ textAlign: 'center', marginTop: '3rem' }}>
@@ -175,7 +188,7 @@ const HomePage = () => {
                 <div key={product.id} className="card hover-float" style={{ display: 'flex', padding: '1.5rem', gap: '1.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
                   <div style={{ width: '120px', height: '120px', background: 'var(--bg-primary)', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, border: '1px solid var(--border-color)', overflow: 'hidden' }}>
                     <img
-                      src={resolveHomeProductImg(product)}
+                      src={productImage(product)}
                       alt={product.name}
                       style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                     />
@@ -341,11 +354,11 @@ const HomePage = () => {
                 <div style={{ padding: '1.5rem', textAlign: 'center', borderRadius: '12px' }}>
                   <div style={{ color: 'var(--success)', background: 'rgba(16,185,129,0.1)', padding: '1.5rem', borderRadius: '12px', marginBottom: '1.5rem' }}>
                     <CheckCircle2 size={48} style={{ margin: '0 auto 1rem' }} />
-                    <h4 style={{ marginBottom: '0.5rem', fontSize: '1.2rem' }}>¡Solicitud Recibida en nuestro CRM!</h4>
+                    <h4 style={{ marginBottom: '0.5rem', fontSize: '1.2rem' }}>¡Solicitud recibida correctamente!</h4>
                     <p style={{ fontSize: '0.9rem', color: 'var(--text-primary)' }}>{formStatus.message}</p>
                   </div>
                   <Link to="/register" className="btn btn-primary w-full" style={{ justifyContent: 'center' }}>
-                    Solicitar Acceso al Portal B2B
+                    Solicitar cuenta de cliente
                   </Link>
                 </div>
               ) : (

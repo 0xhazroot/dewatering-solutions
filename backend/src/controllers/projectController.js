@@ -1,8 +1,15 @@
+import userModel from '../models/userModel.js';
 import projectModel from '../models/projectModel.js';
 import auditService from '../services/auditService.js';
 
 export const create = async (req, res, next) => {
   try {
+    if (req.body.client_id) {
+      const client = await userModel.findById(req.body.client_id);
+      if (client?.role !== 'CLIENT' || !client.is_active) {
+        return res.status(400).json({ error: 'Seleccione una cuenta de cliente activa.' });
+      }
+    }
     const project_number = await projectModel.getNextNumber();
     const project = await projectModel.create({ ...req.body, project_number });
     await auditService.log(req, 'CREATE', 'PROJECT', project.id, null, project);

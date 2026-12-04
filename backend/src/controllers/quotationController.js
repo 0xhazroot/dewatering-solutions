@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken';
 import quotationModel from '../models/quotationModel.js';
+import leadModel from '../models/leadModel.js';
 import userModel from '../models/userModel.js';
 import auditService from '../services/auditService.js';
 import { signQuotationDownloadToken } from './chatController.js';
@@ -9,36 +10,46 @@ import QRCode from 'qrcode';
 const VALID_STATUSES = ['DRAFT', 'SENT', 'VIEWED', 'APPROVED', 'REJECTED', 'EXPIRED'];
 const CLIENT_ALLOWED_STATUSES = ['APPROVED', 'REJECTED'];
 
-function clientOwnsQuotation(quotation, scope) {
-  if (!scope) return false;
-  const leadEmail = (quotation.lead_email || '').toLowerCase();
-  const leadCompany = (quotation.lead_company || '').toLowerCase();
-  if (scope.email && leadEmail && leadEmail === scope.email) return true;
-  if (scope.company && leadCompany && (leadCompany.includes(scope.company.toLowerCase()) || scope.company.toLowerCase().includes(leadCompany))) {
-    return true;
-  }
-  return false;
+function clientOwnsQuotation(quotation, userId) {
+  return Boolean(userId && quotation.client_id && quotation.status !== 'DRAFT' &&
+    String(quotation.client_id) === String(userId));
 }
 
-function attachDownloadToken(q) {
+function attachDownloadToken(q, mayShare) {
   if (!q) return q;
-  return { ...q, dl_token: signQuotationDownloadToken(q.id) };
+  const { request_key, ...quotation } = q;
+  return { ...quotation, dl_token: mayShare && !q.client_id && q.status !== 'DRAFT'
+    ? signQuotationDownloadToken(q.id) : null };
+}
+
+async function validateClient(id) {
+  if (!id) return null;
+  const user = await userModel.findById(id);
+  if (user?.role !== 'CLIENT' || !user.is_active) {
+    throw Object.assign(new Error('Seleccione un cliente activo.'), { statusCode: 400 });
+  }
+  return user.id;
 }
 
 export const create = async (req, res, next) => {
   try {
-    const quotation_number = await quotationModel.getNextNumber();
+    const lead = req.body.lead_id ? await leadModel.findById(req.body.lead_id) : null;
+    const matchedClient = lead?.contact_email ? await userModel.findByEmail(lead.contact_email.trim().toLowerCase()) : null;
+    const client_id = req.body.client_id !== undefined
+      ? await validateClient(req.body.client_id)
+      : matchedClient?.role === 'CLIENT' && matchedClient.is_active ? matchedClient.id : null;
     const defaultValidUntil = new Date(Date.now() + 15 * 86400000).toISOString().split('T')[0];
     const data = {
       ...req.body,
       status: req.body.status || 'SENT',
       valid_until: req.body.valid_until || defaultValidUntil,
-      quotation_number,
+      client_id,
+      request_key: null,
       created_by: req.user.userId
     };
     const quotation = await quotationModel.create(data);
     await auditService.log(req, 'CREATE', 'QUOTATION', quotation.id, null, quotation);
-    res.status(201).json({ message: 'Cotización creada.', quotation: attachDownloadToken(quotation) });
+    res.status(201).json({ message: 'Cotización creada.', quotation: attachDownloadToken(quotation, req.user.role !== 'CLIENT') });
   } catch (error) { next(error); }
 };
 
@@ -46,11 +57,10 @@ export const getAll = async (req, res, next) => {
   try {
     const filters = { ...req.query };
     if (req.user?.role === 'CLIENT' && req.clientScope) {
-      filters.client_email = req.clientScope.email;
-      filters.client_company = req.clientScope.company;
+      filters.client_id = req.user.userId;
     }
     const rows = await quotationModel.findAll(filters);
-    const quotations = rows.map(attachDownloadToken);
+    const quotations = rows.map(row => attachDownloadToken(row, req.user.role !== 'CLIENT'));
     res.json({ quotations });
   } catch (error) { next(error); }
 };
@@ -59,10 +69,10 @@ export const getById = async (req, res, next) => {
   try {
     const quotation = await quotationModel.findById(req.params.id);
     if (!quotation) return res.status(404).json({ error: 'Cotización no encontrada.' });
-    if (req.user?.role === 'CLIENT' && !clientOwnsQuotation(quotation, req.clientScope)) {
+    if (req.user?.role === 'CLIENT' && !clientOwnsQuotation(quotation, req.user.userId)) {
       return res.status(403).json({ error: 'No tiene permisos para acceder a esta cotización.' });
     }
-    res.json({ quotation: attachDownloadToken(quotation) });
+    res.json({ quotation: attachDownloadToken(quotation, req.user.role !== 'CLIENT') });
   } catch (error) { next(error); }
 };
 
@@ -70,9 +80,11 @@ export const update = async (req, res, next) => {
   try {
     const old = await quotationModel.findById(req.params.id);
     if (!old) return res.status(404).json({ error: 'Cotización no encontrada.' });
-    const quotation = await quotationModel.update(req.params.id, req.body);
+    const changes = { ...req.body };
+    if (changes.client_id !== undefined) changes.client_id = await validateClient(changes.client_id);
+    const quotation = await quotationModel.update(req.params.id, changes);
     await auditService.log(req, 'UPDATE', 'QUOTATION', quotation.id, old, quotation);
-    res.json({ message: 'Cotización actualizada.', quotation: attachDownloadToken(quotation) });
+    res.json({ message: 'Cotización actualizada.', quotation: attachDownloadToken(quotation, req.user.role !== 'CLIENT') });
   } catch (error) { next(error); }
 };
 
@@ -106,7 +118,7 @@ export const updateStatus = async (req, res, next) => {
       if (!CLIENT_ALLOWED_STATUSES.includes(status)) {
         return res.status(403).json({ error: 'El cliente solo puede aprobar o rechazar la cotización.' });
       }
-      if (!clientOwnsQuotation(old, req.clientScope)) {
+      if (!['SENT', 'VIEWED', 'PENDING'].includes(old.status) || !clientOwnsQuotation(old, req.user.userId)) {
         return res.status(403).json({ error: 'No puede modificar cotizaciones de otra empresa.' });
       }
     }
@@ -118,7 +130,7 @@ export const updateStatus = async (req, res, next) => {
 
     const quotation = await quotationModel.update(req.params.id, updatePayload);
     await auditService.log(req, 'UPDATE_STATUS', 'QUOTATION', quotation.id, old, quotation);
-    res.json({ message: 'Estado actualizado.', quotation: attachDownloadToken(quotation) });
+    res.json({ message: 'Estado actualizado.', quotation: attachDownloadToken(quotation, req.user.role !== 'CLIENT') });
   } catch (error) { next(error); }
 };
 
@@ -132,8 +144,9 @@ export const downloadPDF = async (req, res, next) => {
     const dlToken = req.query.dl_token;
     const authHeader = req.headers.authorization;
     let authorized = false;
+    let authenticated = false;
 
-    if (dlToken && secret) {
+    if (dlToken && secret && !quotation.client_id && quotation.status !== 'DRAFT') {
       try {
         const decodedDl = jwt.verify(String(dlToken), secret);
         if (decodedDl.purpose === 'QUOTATION_PDF' && String(decodedDl.quotationId) === String(quotation.id)) {
@@ -145,24 +158,19 @@ export const downloadPDF = async (req, res, next) => {
     if (!authorized && authHeader?.startsWith('Bearer ') && secret) {
       try {
         const decodedUser = jwt.verify(authHeader.split(' ')[1], secret);
-        if (decodedUser.role === 'SUPER_ADMIN' || decodedUser.role === 'OPERATOR') {
-          authorized = true;
-        } else if (decodedUser.role === 'CLIENT') {
-          const dbUser = await userModel.findById(decodedUser.userId);
-          const scope = {
-            userId: decodedUser.userId,
-            email: (dbUser?.email || decodedUser.email || '').toLowerCase(),
-            company: dbUser?.company || null
-          };
-          authorized = clientOwnsQuotation(quotation, scope);
+        if (['SUPER_ADMIN', 'OPERATOR', 'CLIENT'].includes(decodedUser.role)) {
+          const account = await userModel.findById(decodedUser.userId);
+          authenticated = Boolean(account?.is_active && account.role === decodedUser.role);
+          authorized = authenticated && (decodedUser.role !== 'CLIENT' || clientOwnsQuotation(quotation, account.id));
         }
       } catch (_) { }
     }
 
     if (!authorized) {
-      return res.status(401).json({ error: 'Se requiere autorización válida para descargar esta cotización oficial.' });
+      return res.status(authenticated ? 403 : 401).json({ error: 'Se requiere autorización válida para descargar esta cotización oficial.' });
     }
 
+    res.set('Cache-Control', 'private, no-store');
     const currencySymbol = quotation.currency === 'PEN' ? 'S/.' : 'USD $';
     const totalNum = Number(quotation.total || 0);
     const subtotalNum = Number(quotation.subtotal || (totalNum / 1.18));

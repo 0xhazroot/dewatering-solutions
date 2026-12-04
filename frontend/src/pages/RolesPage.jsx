@@ -3,6 +3,7 @@ import DashboardLayout from '../components/DashboardLayout.jsx';
 import { Plus, Pencil, Trash2, X, Search, CheckCircle, XCircle, Lock, Eye, EyeOff } from 'lucide-react';
 import Swal from 'sweetalert2';
 import api from '../services/api.js';
+import { ROLE_LABELS } from '../context/roleLabels.js';
 import { useAuth } from '../context/AuthContext.jsx';
 
 const RolesPage = () => {
@@ -174,11 +175,11 @@ const RolesPage = () => {
     (u.full_name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
     (u.email || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
     (u.company || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-    (u.role || '').toLowerCase().includes(searchTerm.toLowerCase())
+    (ROLE_LABELS[u.role] || '').toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   return (
-    <DashboardLayout title="Roles y Usuarios" subtitle="Gestión centralizada de cuentas y accesos RBAC">
+    <DashboardLayout title="Roles y Usuarios" subtitle="Gestión de cuentas y permisos">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', gap: '1rem', flexWrap: 'wrap' }}>
         <div style={{ position: 'relative', flex: 1, maxWidth: 360 }}>
           <Search size={16} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary)' }}/>
@@ -249,7 +250,7 @@ const RolesPage = () => {
                         backgroundColor: u.role === 'SUPER_ADMIN' ? 'rgba(239,68,68,0.1)' : u.role === 'OPERATOR' ? 'rgba(37,99,235,0.1)' : 'rgba(16,185,129,0.1)',
                         color: u.role === 'SUPER_ADMIN' ? '#ef4444' : u.role === 'OPERATOR' ? '#2563eb' : '#10b981'
                       }}>
-                        {u.role}
+                        {ROLE_LABELS[u.role] || 'Sin rol'}
                       </span>
                     </td>
                     <td style={{ padding: '0.85rem 1.25rem' }}>
@@ -369,9 +370,7 @@ const RolesPage = () => {
               <div className="input-group" style={{ marginBottom: '1.2rem' }}>
                 <label className="input-label" style={{ fontWeight: 600, fontSize: '0.85rem' }}>Rol del Sistema</label>
                 <select className="input-control" value={form.role} onChange={e => setForm({ ...form, role: e.target.value })}>
-                  <option value="CLIENT">CLIENT (Portal de Proyectos y Cotizaciones)</option>
-                  <option value="OPERATOR">OPERATOR (Comercial / CRM / Operaciones)</option>
-                  <option value="SUPER_ADMIN">SUPER_ADMIN (Control Total / Auditoría / IA)</option>
+                  {Object.entries(ROLE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select>
               </div>
 

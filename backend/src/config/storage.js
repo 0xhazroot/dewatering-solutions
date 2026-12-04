@@ -1,4 +1,5 @@
 import fs from 'fs/promises';
+import { createReadStream } from 'node:fs';
 import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
@@ -87,6 +88,33 @@ export async function resolveDownloadUrl(fileUrl) {
     }
   }
   return fileUrl;
+}
+
+export async function openStoredFile(fileUrl) {
+  if (fileUrl?.startsWith('s3://')) {
+    const { hostname: bucket, pathname } = new URL(fileUrl);
+    if (!s3Client || bucket !== s3Bucket) {
+      throw Object.assign(new Error('El archivo no está disponible.'), { statusCode: 404 });
+    }
+    const object = await s3Client.send(new GetObjectCommand({ Bucket: bucket, Key: pathname.slice(1) }));
+    return { stream: object.Body, size: object.ContentLength };
+  }
+
+  if (fileUrl?.startsWith('/uploads/')) {
+    const filePath = path.resolve(LOCAL_UPLOADS_DIR, fileUrl.slice('/uploads/'.length));
+    const relative = path.relative(LOCAL_UPLOADS_DIR, filePath);
+    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
+      throw Object.assign(new Error('Archivo no encontrado.'), { statusCode: 404 });
+    }
+    const stat = await fs.stat(filePath).catch(error => {
+      if (error.code === 'ENOENT') throw Object.assign(new Error('Archivo no encontrado.'), { statusCode: 404 });
+      throw error;
+    });
+    if (!stat.isFile()) throw Object.assign(new Error('Archivo no encontrado.'), { statusCode: 404 });
+    return { stream: createReadStream(filePath), size: stat.size };
+  }
+
+  return null;
 }
 
 /**

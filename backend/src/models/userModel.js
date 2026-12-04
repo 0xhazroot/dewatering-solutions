@@ -30,6 +30,13 @@ class UserModel {
     return result.rows[0];
   }
 
+  async findActiveClients() {
+    const result = await query(
+      "SELECT id, full_name, email, company FROM users WHERE role = 'CLIENT' AND is_active = true ORDER BY full_name;"
+    );
+    return result.rows;
+  }
+
   async findAll(filters = {}) {
     let sql = `
       SELECT id, email, full_name, phone, company, position, role, is_active, avatar_url, created_at, updated_at

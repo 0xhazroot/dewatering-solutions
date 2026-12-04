@@ -3,6 +3,8 @@ import { Link, useLocation } from 'react-router-dom';
 import { Phone, Mail, MapPin, Menu, X } from 'lucide-react';
 import DewateringChatbot from '../DewateringChatbot.jsx';
 
+import { useAuth } from '../../context/AuthContext.jsx';
+
 const NAV_LINKS = [
   { path: '/', label: 'Inicio' },
   { path: '/nosotros', label: 'Nosotros' },
@@ -16,6 +18,7 @@ const NAV_LINKS = [
 ];
 
 const PublicLayout = ({ children }) => {
+  const { isAuthenticated } = useAuth();
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
   const isActive = (path) => location.pathname === path;
@@ -65,8 +68,8 @@ const PublicLayout = ({ children }) => {
           ))}
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', borderLeft: '1px solid var(--border-color)', paddingLeft: '1.25rem' }}>
-            <Link to="/login" onClick={() => setMobileOpen(false)} className="btn btn-primary" style={{ padding: '0.58rem 1.3rem', fontSize: '0.92rem' }}>
-              Portal Corporativo
+            <Link to={isAuthenticated ? "/dashboard" : "/login"} onClick={() => setMobileOpen(false)} className="btn btn-primary" style={{ padding: '0.58rem 1.3rem', fontSize: '0.92rem' }}>
+              {isAuthenticated ? 'Ir a mi Panel' : 'Portal Corporativo'}
             </Link>
           </div>
         </div>

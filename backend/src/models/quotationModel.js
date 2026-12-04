@@ -1,20 +1,22 @@
-import { query } from '../config/db.js';
+import { query, withQuotationTransaction } from '../config/db.js';
 
 class QuotationModel {
-  async create(data) {
+  async create(data, run) {
+    if (!run) return withQuotationTransaction(transaction => this.create(data, transaction));
+    const number = await this.getNextNumber(run);
     const {
-      lead_id, quotation_number, title, description,
-      items, subtotal, tax, total, currency, status, valid_until, created_by
+      lead_id, title, description,
+      items, subtotal, tax, total, currency, status, valid_until, created_by, client_id, request_key
     } = data;
 
     const sql = `
-      INSERT INTO quotations (lead_id, quotation_number, title, description, items, subtotal, tax, total, currency, status, valid_until, created_by)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+      INSERT INTO quotations (lead_id, quotation_number, title, description, items, subtotal, tax, total, currency, status, valid_until, created_by, client_id, request_key)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
       RETURNING *;
     `;
-    const result = await query(sql, [
+    const result = await run(sql, [
       lead_id || null,
-      quotation_number,
+      number,
       title,
       description || null,
       JSON.stringify(items || []),
@@ -24,8 +26,15 @@ class QuotationModel {
       currency || 'USD',
       status || 'SENT',
       valid_until || null,
-      created_by || null
+      created_by || null,
+      client_id || null,
+      request_key || null
     ]);
+    return result.rows[0];
+  }
+
+  async findDraftRequest(key, run) {
+    const result = await run('SELECT * FROM quotations WHERE request_key = $1;', [key]);
     return result.rows[0];
   }
 
@@ -74,19 +83,9 @@ class QuotationModel {
       sql += ` AND q.created_by = $${idx++}`;
       params.push(filters.created_by);
     }
-    if (filters.client_email || filters.client_company) {
-      const subConds = [];
-      if (filters.client_email) {
-        subConds.push(`LOWER(l.contact_email) = $${idx++}`);
-        params.push(filters.client_email.toLowerCase());
-      }
-      if (filters.client_company) {
-        subConds.push(`l.company_name ILIKE $${idx++}`);
-        params.push(`%${filters.client_company}%`);
-      }
-      if (subConds.length > 0) {
-        sql += ` AND (${subConds.join(' OR ')})`;
-      }
+    if (filters.client_id) {
+      sql += ` AND q.client_id = $${idx++} AND q.status <> 'DRAFT'`;
+      params.push(filters.client_id);
     }
     if (filters.search) {
       sql += ` AND (q.title ILIKE $${idx} OR q.quotation_number ILIKE $${idx} OR l.contact_name ILIKE $${idx} OR l.company_name ILIKE $${idx})`;
@@ -112,7 +111,7 @@ class QuotationModel {
 
     const allowed = [
       'title', 'description', 'items', 'subtotal', 'tax', 'total',
-      'currency', 'valid_until', 'status', 'pdf_url', 'approved_by', 'version'
+      'currency', 'valid_until', 'status', 'pdf_url', 'approved_by', 'version', 'client_id'
     ];
 
     for (const field of allowed) {
@@ -138,23 +137,13 @@ class QuotationModel {
     return result.rows[0];
   }
 
-  async getNextNumber() {
+  async getNextNumber(run) {
     const year = new Date().getFullYear();
-    const sql = `
-      SELECT COALESCE(MAX(CAST(SUBSTRING(quotation_number FROM 'COT-[0-9]{4}-([0-9]+)') AS INT)), 0) as max_seq
-      FROM quotations
-      WHERE quotation_number LIKE $1;
-    `;
-    try {
-      const result = await query(sql, [`COT-${year}-%`]);
-      const maxSeq = Number(result.rows?.[0]?.max_seq || 0);
-      if (maxSeq > 0) {
-        return `COT-${year}-${String(maxSeq + 1).padStart(4, '0')}`;
-      }
-    } catch (_) {}
-    const fallbackRes = await query(`SELECT COUNT(*)::int as count FROM quotations WHERE quotation_number LIKE $1;`, [`COT-${year}-%`]);
-    const next = ((fallbackRes.rows?.[0]?.count || 0) + 1).toString().padStart(4, '0');
-    return `COT-${year}-${next}`;
+    const { rows } = await run(
+      "SELECT COALESCE(MAX(CAST(SUBSTRING(quotation_number FROM 'COT-[0-9]{4}-([0-9]+)') AS INT)), 0) as max_seq FROM quotations WHERE quotation_number LIKE $1;",
+      [`COT-${year}-%`]
+    );
+    return `COT-${year}-${String(Number(rows[0].max_seq) + 1).padStart(4, '0')}`;
   }
 
   async getStats() {

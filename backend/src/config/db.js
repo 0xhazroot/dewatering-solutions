@@ -36,6 +36,7 @@ const operatorHashSync = bcrypt.hashSync('Operator@2026', 10);
 const clientHashSync = bcrypt.hashSync('Client@2026', 10);
 
 const memStore = {
+  conversations: [],
   users: [
     {
       id: '11111111-1111-4111-8111-111111111111',
@@ -135,6 +136,7 @@ const memStore = {
   ],
   quotations: [
     {
+      client_id: '33333333-3333-4333-8333-333333333333',
       id: 1,
       lead_id: 4,
       lead_name: 'Juan Pérez',
@@ -331,6 +333,12 @@ function executeInMemoryQuery(text, params = []) {
       rowCount: 1
     };
   }
+  if (upper.includes("FROM USERS WHERE ROLE = 'CLIENT' AND IS_ACTIVE = TRUE")) {
+    const rows = memStore.users.filter(user => user.role === 'CLIENT' && user.is_active)
+      .map(({ id, full_name, email, company }) => ({ id, full_name, email, company }))
+      .sort((a, b) => a.full_name.localeCompare(b.full_name, 'es'));
+    return { rows, rowCount: rows.length };
+  }
   if (upper.includes('FROM USERS WHERE 1=1')) {
     return { rows: [...memStore.users], rowCount: memStore.users.length };
   }
@@ -436,6 +444,15 @@ function executeInMemoryQuery(text, params = []) {
   }
 
   // ==================== QUOTATIONS ====================
+  if (upper.includes('AS MAX_SEQ FROM QUOTATIONS')) {
+    const numbers = memStore.quotations.filter(q => q.quotation_number.startsWith(params[0].slice(0, -1)))
+      .map(q => Number(q.quotation_number.split('-').at(-1)));
+    return { rows: [{ max_seq: Math.max(0, ...numbers) }], rowCount: 1 };
+  }
+  if (upper.includes('FROM QUOTATIONS WHERE REQUEST_KEY = $1')) {
+    const rows = memStore.quotations.filter(q => q.request_key === params[0]);
+    return { rows, rowCount: rows.length };
+  }
   if (upper.includes('SELECT COUNT(*)::INT AS COUNT FROM QUOTATIONS WHERE QUOTATION_NUMBER LIKE')) {
     return { rows: [{ count: memStore.quotations.length }], rowCount: 1 };
   }
@@ -460,14 +477,18 @@ function executeInMemoryQuery(text, params = []) {
     return { rows: q ? [q] : [], rowCount: q ? 1 : 0 };
   }
   if (upper.includes('FROM QUOTATIONS Q')) {
-    return { rows: [...memStore.quotations], rowCount: memStore.quotations.length };
+    const owner = upper.match(/Q\.CLIENT_ID = \$([0-9]+)/);
+    const rows = owner ? memStore.quotations.filter(q => q.client_id === params[Number(owner[1]) - 1] && q.status !== 'DRAFT')
+      : [...memStore.quotations];
+    return { rows, rowCount: rows.length };
   }
   if (upper.startsWith('INSERT INTO QUOTATIONS')) {
     const lead = memStore.leads.find(l => Number(l.id) === Number(params[0]));
     const newQ = {
-      id: memStore.quotations.length + 1,
+      id: Math.max(0, ...memStore.quotations.map(quotation => quotation.id)) + 1,
       lead_id: params[0],
       lead_name: lead?.contact_name || 'Cliente Corporativo',
+      lead_email: lead?.contact_email || null,
       lead_company: lead?.company_name || 'Minería Perú',
       quotation_number: params[1],
       title: params[2],
@@ -477,9 +498,11 @@ function executeInMemoryQuery(text, params = []) {
       tax: Number(params[6] || 0),
       total: Number(params[7] || 0),
       currency: params[8] || 'USD',
-      valid_until: params[9] || new Date(Date.now() + 30 * 86400000),
-      status: 'SENT',
-      created_by: params[10],
+      valid_until: params[10] || null,
+      status: params[9],
+      created_by: params[11],
+      client_id: params[12],
+      request_key: params[13],
       created_by_name: 'Carlos Mendoza (Admin)',
       created_at: new Date(),
       updated_at: new Date()
@@ -487,11 +510,22 @@ function executeInMemoryQuery(text, params = []) {
     memStore.quotations.unshift(newQ);
     return { rows: [newQ], rowCount: 1 };
   }
+  if (upper.startsWith('DELETE FROM QUOTATIONS')) {
+    const index = memStore.quotations.findIndex(quotation => quotation.id === Number(params[0]));
+    if (index < 0) return { rows: [], rowCount: 0 };
+    const [quotation] = memStore.quotations.splice(index, 1);
+    for (const project of memStore.projects) {
+      if (project.quotation_id === quotation.id) project.quotation_id = null;
+    }
+    return { rows: [quotation], rowCount: 1 };
+  }
   if (upper.startsWith('UPDATE QUOTATIONS SET')) {
     const id = params[params.length - 1];
     const q = memStore.quotations.find(item => Number(item.id) === Number(id));
     if (q) {
-      if (upper.includes('STATUS = $1')) q.status = params[0];
+      for (const [, field, index] of sql.matchAll(/(\w+) = \$([0-9]+)/g)) {
+        if (field !== 'id') q[field] = params[Number(index) - 1];
+      }
       q.updated_at = new Date();
       return { rows: [q], rowCount: 1 };
     }
@@ -510,8 +544,45 @@ function executeInMemoryQuery(text, params = []) {
       rowCount: 1
     };
   }
+  if (upper.startsWith('INSERT INTO PROJECTS')) {
+    const [quotation_id, client_id, project_number, title, description, status, start_date, end_date, assigned_engineer] = params;
+    const id = Math.max(0, ...memStore.projects.map(project => project.id)) + 1;
+    const project = { id, quotation_id, client_id, project_number, title, description, status, start_date, end_date, assigned_engineer, created_at: new Date() };
+    memStore.projects.unshift(project);
+    return { rows: [project], rowCount: 1 };
+  }
+  if (upper.includes('FROM PROJECTS WHERE PROJECT_NUMBER LIKE')) {
+    const matching = memStore.projects.filter(project => project.project_number.startsWith(params[0].slice(0, -1)));
+    const max_seq = Math.max(0, ...matching.map(project => Number(project.project_number.split('-').at(-1))));
+    return { rows: [{ max_seq, count: matching.length }], rowCount: 1 };
+  }
+  if (upper.startsWith('DELETE FROM PROJECTS')) {
+    const index = memStore.projects.findIndex(project => project.id === Number(params[0]));
+    if (index < 0) return { rows: [], rowCount: 0 };
+    const [project] = memStore.projects.splice(index, 1);
+    for (const doc of memStore.documents) {
+      if (doc.project_id === project.id) doc.project_id = null;
+    }
+    return { rows: [project], rowCount: 1 };
+  }
+  if (upper.startsWith('UPDATE PROJECTS SET') && upper.includes('RETURNING *')) {
+    const project = memStore.projects.find(row => row.id === Number(params.at(-1)));
+    if (!project) return { rows: [], rowCount: 0 };
+    for (const [, field, parameter] of sql.matchAll(/(\w+) = \$([0-9]+)/g)) {
+      if (field !== 'id') project[field] = params[Number(parameter) - 1];
+    }
+    project.updated_at = new Date();
+    return { rows: [project], rowCount: 1 };
+  }
   if (upper.includes('FROM PROJECTS P')) {
-    return { rows: [...memStore.projects], rowCount: memStore.projects.length };
+    let rows = memStore.projects.map(project => {
+      const client = memStore.users.find(user => user.id === project.client_id);
+      return { ...project, client_name: client?.full_name, client_email: client?.email, client_company: client?.company };
+    });
+    for (const [, field, parameter] of upper.matchAll(/P\.(ID|STATUS|CLIENT_ID|ASSIGNED_ENGINEER) = \$([0-9]+)/g)) {
+      rows = rows.filter(project => String(project[field.toLowerCase()]) === String(params[Number(parameter) - 1]));
+    }
+    return { rows, rowCount: rows.length };
   }
 
   // ==================== PRODUCTS & SERVICES ====================
@@ -589,25 +660,47 @@ function executeInMemoryQuery(text, params = []) {
   }
   if (upper.startsWith('INSERT INTO DOCUMENTS')) {
     const newDoc = {
-      id: memStore.documents.length + 1,
+      id: Math.max(0, ...memStore.documents.map(doc => doc.id)) + 1,
       title: params[0],
       description: params[1],
       category: upper.includes("'RAG_KNOWLEDGE'") ? 'RAG_KNOWLEDGE' : (params[2] || 'OTHER'),
       file_url: upper.includes("'RAG_KNOWLEDGE'") ? 'TEXT_INPUT' : (params[3] || ''),
-      is_public: true,
-      uploaded_by: params[params.length - 1],
+      file_size: params.length >= 10 ? params[4] : null,
+      file_type: params.length >= 10 ? params[5] : null,
+      is_public: params.length >= 10 ? params[6] : false,
+      project_id: params.length >= 10 ? params[7] : null,
+      product_id: params.length >= 10 ? params[8] : null,
+      download_count: 0,
+      uploaded_by: params[9] ?? params[2],
+      content_sha256: params[10] || null,
+      ai_public: upper.includes('RAG_KNOWLEDGE') && params.at(-1) === true,
       created_at: new Date()
     };
     memStore.documents.unshift(newDoc);
     return { rows: [newDoc], rowCount: 1 };
   }
-  if (upper.includes('FROM DOCUMENTS')) {
-    return { rows: [...memStore.documents], rowCount: memStore.documents.length };
+  if (upper.startsWith('UPDATE DOCUMENTS SET DOWNLOAD_COUNT')) {
+    const doc = memStore.documents.find(row => row.id === Number(params[0]));
+    if (!doc) return { rows: [], rowCount: 0 };
+    doc.download_count = (doc.download_count || 0) + 1;
+    return { rows: [doc], rowCount: 1 };
   }
   if (upper.startsWith('DELETE FROM DOCUMENTS')) {
-    const idx = memStore.documents.findIndex(d => Number(d.id) === Number(params[0]));
-    if (idx >= 0) memStore.documents.splice(idx, 1);
-    return { rows: [], rowCount: 1 };
+    const index = memStore.documents.findIndex(doc => doc.id === Number(params[0]));
+    return index < 0 ? { rows: [], rowCount: 0 } : { rows: memStore.documents.splice(index, 1), rowCount: 1 };
+  }
+  if (upper.includes('FROM DOCUMENTS D')) {
+    let rows = memStore.documents.map(doc => {
+      const project = memStore.projects.find(row => row.id === doc.project_id);
+      return { ...doc, client_id: project?.client_id, project_title: project?.title, project_number: project?.project_number };
+    });
+    if (upper.includes("D.CATEGORY != 'RAG_KNOWLEDGE'")) rows = rows.filter(doc => doc.category !== 'RAG_KNOWLEDGE');
+    const owner = upper.match(/PR\.CLIENT_ID = \$([0-9]+)/);
+    if (owner) rows = rows.filter(doc => doc.is_public || doc.client_id === params[Number(owner[1]) - 1]);
+    for (const [, field, parameter] of upper.matchAll(/D\.(ID|IS_PUBLIC|PROJECT_ID|PRODUCT_ID|CATEGORY) = \$([0-9]+)/g)) {
+      rows = rows.filter(doc => String(doc[field.toLowerCase()]) === String(params[Number(parameter) - 1]));
+    }
+    return { rows, rowCount: rows.length };
   }
 
   if (upper.startsWith('INSERT INTO DOCUMENT_EMBEDDINGS')) {
@@ -627,11 +720,32 @@ function executeInMemoryQuery(text, params = []) {
     return { rows: [], rowCount: 1 };
   }
   if (upper.includes('FROM DOCUMENT_EMBEDDINGS')) {
-    const rows = memStore.document_embeddings.map(e => ({
+    const rows = memStore.document_embeddings.filter(e => {
+      if (!upper.includes('D.AI_PUBLIC')) return true;
+      const doc = memStore.documents.find(item => item.id === Number(e.document_id));
+      const project = memStore.projects.find(item => item.id === doc?.project_id);
+      return doc?.ai_public === true || Boolean(params[0] && project?.client_id === params[0]);
+    }).map(e => ({
       ...e,
       similarity: 0.85
     }));
     return { rows, rowCount: rows.length };
+  }
+
+  if (upper.startsWith('INSERT INTO CHATBOT_CONVERSATIONS')) {
+    const [session_id, user_id, user_message, bot_response, sources, private_scope] = params;
+    const entry = { id: memStore.conversations.length + 1, session_id, user_id, user_message, bot_response, sources, private_scope };
+    memStore.conversations.push(entry);
+    return { rows: [entry], rowCount: 1 };
+  }
+  if (upper.includes('FROM CHATBOT_CONVERSATIONS WHERE USER_ID = $1')) {
+    const rows = memStore.conversations.filter(entry => entry.private_scope && entry.user_id === params[0]).slice(-30).reverse();
+    return { rows, rowCount: rows.length };
+  }
+  if (upper.startsWith('UPDATE CHATBOT_CONVERSATIONS SET FEEDBACK')) {
+    const entry = memStore.conversations.find(item => item.id === Number(params[1]) && item.private_scope && item.user_id === params[2]);
+    if (entry) entry.feedback = params[0];
+    return { rows: [], rowCount: entry ? 1 : 0 };
   }
 
   // ==================== AI TRAINING JOBS ====================
@@ -699,34 +813,63 @@ function executeInMemoryQuery(text, params = []) {
   return { rows: [], rowCount: 0 };
 }
 
-let fallbackUntil = 0;
+const demo = process.env.NODE_ENV === 'test';
+const memoryQuery = async (text, params) => executeInMemoryQuery(text, params);
+const unavailable = error => ['ENOTFOUND', 'ETIMEDOUT', 'ECONNREFUSED', 'ECONNRESET', 'EHOSTUNREACH', 'EACCES', '57P01', '57P03', '53300'].includes(error.code)
+  || error.name === 'AggregateError' || /timeout|connection terminated/i.test(error.message || '');
 
-export const getDbEngineState = () => (Date.now() < fallbackUntil ? 'in_memory_fallback' : 'postgresql');
+export const getDbEngineState = () => demo ? 'in_memory_fallback' : 'postgresql';
 
 export const query = async (text, params) => {
-  if (Date.now() >= fallbackUntil) {
-    try {
-      const res = await pool.query(text, params);
-      fallbackUntil = 0;
-      return res;
-    } catch (err) {
-      if (
-        err.message?.includes('not found') ||
-        err.code === 'ENOTFOUND' ||
-        err.code === 'ETIMEDOUT' ||
-        err.code === 'ECONNREFUSED' ||
-        err.code === 'EACCES' ||
-        err.name === 'AggregateError' ||
-        err.code === 'XX000'
-      ) {
-        console.warn('[Dewatering] ⚡ PostgreSQL temporalmente inaccesible -> Usando respaldo en memoria por 30s.');
-        fallbackUntil = Date.now() + 30000;
-      } else {
-        throw err;
-      }
-    }
+  if (demo) return memoryQuery(text, params);
+  try {
+    return await pool.query(text, params);
+  } catch (error) {
+    if (unavailable(error)) error.statusCode = 503;
+    throw error;
   }
-  return executeInMemoryQuery(text, params);
 };
+
+let demoQueue = Promise.resolve();
+export async function withQuotationTransaction(work) {
+  if (demo) {
+    const operation = demoQueue.then(async () => {
+      const inserted = [];
+      const run = async (text, params) => {
+        const result = await memoryQuery(text, params);
+        const table = text.trimStart().match(/^INSERT INTO (leads|quotations)\b/i)?.[1];
+        if (table && result.rows[0]) inserted.push([table.toLowerCase(), result.rows[0]]);
+        return result;
+      };
+      try {
+        return await work(run);
+      } catch (error) {
+        for (const [table, row] of inserted) {
+          const index = memStore[table].indexOf(row);
+          if (index >= 0) memStore[table].splice(index, 1);
+        }
+        throw error;
+      }
+    });
+    demoQueue = operation.catch(() => {});
+    return operation;
+  }
+
+  let client;
+  try {
+    client = await pool.connect();
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(614218)');
+    const result = await work(client.query.bind(client));
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    if (client) await client.query('ROLLBACK').catch(() => {});
+    if (unavailable(error)) error.statusCode = 503;
+    throw error;
+  } finally {
+    client?.release();
+  }
+}
 
 export default pool;

@@ -157,9 +157,9 @@ async function seed() {
     }
 
     await client.query(`
-      INSERT INTO quotations (lead_id, quotation_number, title, description, items, subtotal, tax, total, currency, status, valid_until, created_by)
+      INSERT INTO quotations (lead_id, quotation_number, title, description, items, subtotal, tax, total, currency, status, valid_until, created_by, client_id)
       VALUES
-        ($1, 'COT-2026-0001', 'Suministro y Comisionamiento Filtro Prensa Automático FPA-1500', 'Incluye Filtro Prensa FPA-1500 (Italia, 80 placas, 16 bar), Bomba BA-200 y puesta en marcha con Dossier ISO 9001.', $2, 100000, 18000, 118000, 'USD', 'SENT', CURRENT_DATE + INTERVAL '20 days', $3)
+        ($1, 'COT-2026-0001', 'Suministro y Comisionamiento Filtro Prensa Automático FPA-1500', 'Incluye Filtro Prensa FPA-1500 (Italia, 80 placas, 16 bar), Bomba BA-200 y puesta en marcha con Dossier ISO 9001.', $2, 100000, 18000, 118000, 'USD', 'SENT', CURRENT_DATE + INTERVAL '20 days', $3, $4)
       ON CONFLICT (quotation_number) DO NOTHING;
     `, [
       clientLeadId,
@@ -167,7 +167,7 @@ async function seed() {
         { description: 'Filtro Prensa Automático FPA-1500 (80 placas, 16 bar)', quantity: 1, unit_price: 85000, subtotal: 85000 },
         { description: 'Bomba Centrífuga BA-200 + Comisionamiento en Planta', quantity: 1, unit_price: 15000, subtotal: 15000 }
       ]),
-      adminRow?.id
+      adminRow?.id, clientRow?.id
     ]);
 
     const quotRow = (await client.query(`SELECT id FROM quotations WHERE quotation_number = 'COT-2026-0001'`)).rows[0];

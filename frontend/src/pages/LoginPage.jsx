@@ -175,7 +175,7 @@ const LoginPage = () => {
 
             <div style={{ marginTop: '1.75rem', textAlign: 'center', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
               ¿Aún no es cliente?{' '}
-              <Link to="/register" style={{ color: 'var(--accent-primary)', fontWeight: 600 }}>Solicitar acceso B2B</Link>
+              <Link to="/register" style={{ color: 'var(--accent-primary)', fontWeight: 600 }}>Solicitar cuenta de cliente</Link>
             </div>
           </div>
         </div>

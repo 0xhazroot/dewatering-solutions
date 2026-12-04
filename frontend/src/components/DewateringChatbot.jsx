@@ -1,5 +1,6 @@
+import { Link } from 'react-router-dom';
 import { useState, useRef, useEffect } from 'react';
-import { Send, X, MessageSquare, Loader2, Download, ExternalLink, ThumbsUp, ThumbsDown, Sparkles, Calculator, FileText, PhoneCall, Paperclip, FileCheck } from 'lucide-react';
+import { Send, X, MessageSquare, Loader2, ExternalLink, ThumbsUp, ThumbsDown, Sparkles, Calculator, FileText, PhoneCall, Paperclip, FileCheck } from 'lucide-react';
 import Swal from 'sweetalert2';
 import api from '../services/api.js';
 import ReactMarkdown from 'react-markdown';
@@ -7,23 +8,23 @@ import remarkGfm from 'remark-gfm';
 
 const QUICK_ACTIONS = [
   {
-    label: '⚡ Cotizar FPA-1500 (Agente IA)',
-    prompt: 'Cotízame 1 Filtro Prensa Automático FPA-1500 para Compañía Minera Antamina',
+    label: 'Cotizar Filtro FPA-1500',
+    prompt: 'Cotízame 1 Filtro Prensa Automático FPA-1500 para Minera de Demostración',
     icon: Sparkles
   },
   {
-    label: '🧮 Dimensionar (45 m³/h, 32% Cp)',
+    label: 'Dimensionar caudal (45 m³/h)',
     prompt: 'Calcula qué filtro prensa necesito para un caudal de 45 m3/h con 32% de sólidos',
     icon: Calculator
   },
   {
-    label: '📄 Catálogo Oficial',
+    label: 'Ver catálogo de equipos',
     prompt: '¿Qué equipos industriales y bombas tienen en su catálogo oficial?',
     icon: FileText
   }
 ];
 
-const SESSION_ID = `sess_${Math.random().toString(36).slice(2, 11)}`;
+
 
 function inferFileMimeType(file) {
   const ext = (file.name.includes('.') ? file.name.split('.').pop() : '').toLowerCase();
@@ -82,18 +83,22 @@ function compressImageToDataUrl(file, maxDim = 1280, quality = 0.85) {
   });
 }
 
-const DewateringChatbot = () => {
+const DewateringChatbot = ({ privateMode = false }) => {
+  const [sessionId] = useState(() => globalThis.crypto?.randomUUID?.() || Math.random().toString(36).slice(2));
+  const [historyLoaded, setHistoryLoaded] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState([
     {
       role: 'model',
-      text: '¡Hola! Soy el **Ingeniero Virtual** de Dewatering Solutions.\n\nPuedes consultarme sobre equipos y procesos, adjuntar archivos (**PDF, Word, Excel, CSV o imágenes**) para analizarlos al instante, calcular dimensionamientos de planta o generar una pre-cotización oficial con código QR. ¿En qué te ayudo hoy?',
+      text: privateMode ? 'Este es tu asistente privado. Puedes consultar equipos y analizar documentos de texto u hojas de cálculo. El archivo original se usa durante la consulta.' : 'Consulta equipos, servicios y cálculos preliminares. Para analizar un documento, entra a tu panel.',
       sources: []
     }
   ]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [attachment, setAttachment] = useState(null);
+  const [savedDocuments, setSavedDocuments] = useState([]);
+  const [documentId, setDocumentId] = useState('');
   const [feedbackGiven, setFeedbackGiven] = useState({});
   const messagesEndRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -108,8 +113,26 @@ const DewateringChatbot = () => {
     }
   }, [messages, isOpen]);
 
+  useEffect(() => {
+    if (!privateMode || !isOpen || historyLoaded) return;
+    const controller = new AbortController();
+    api.get('/documents', { signal: controller.signal }).then(({ data }) => {
+      setSavedDocuments((data.documents || []).filter(doc => /^(s3:\/\/|\/uploads\/)/.test(doc.file_url || '')));
+    }).catch(() => {});
+    api.get('/chat/private/history', { signal: controller.signal }).then(({ data }) => {
+      const previous = data.history.flatMap(row => [
+        { role: 'user', text: row.user_message },
+        { role: 'model', text: row.bot_response, conversationId: row.id }
+      ]);
+      setMessages(items => [items[0], ...previous, ...items.slice(1)]);
+      setHistoryLoaded(true);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [privateMode, isOpen, historyLoaded]);
+
   const processSelectedFile = async (file) => {
-    if (!file) return;
+    if (!file || !privateMode) return;
+    setDocumentId('');
 
     const detectedMime = inferFileMimeType(file);
     const isImg = detectedMime.startsWith('image/');
@@ -174,16 +197,17 @@ const DewateringChatbot = () => {
 
   const sendMessageText = async (userMessage, attachObj = null) => {
     const textToSend = userMessage.trim();
-    if (!textToSend && !attachObj && !attachment) return;
+    if (!textToSend && !attachObj && !attachment && !documentId) return;
     if (isLoading) return;
 
     const currentAttach = attachObj || attachment;
+    const saved = savedDocuments.find(doc => String(doc.id) === documentId);
     setInput('');
     setAttachment(null);
 
     const userBubble = {
       role: 'user',
-      text: textToSend || (currentAttach ? `[Archivo adjunto: ${currentAttach.name}]` : ''),
+      text: textToSend || (currentAttach ? `[Archivo adjunto: ${currentAttach.name}]` : saved?.title || ''),
       attachmentPreview: currentAttach?.preview || null,
       attachmentName: currentAttach?.name || null
     };
@@ -194,18 +218,17 @@ const DewateringChatbot = () => {
     try {
       const history = messages.slice(1).map(m => ({ role: m.role, text: m.text }));
       const response = await api.post(
-        '/chat',
+        privateMode ? '/chat/private' : '/chat',
         {
-          sessionId: SESSION_ID,
+          sessionId,
           message: textToSend,
           history,
-          attachment: currentAttach
-            ? {
-                name: currentAttach.name,
-                mimeType: currentAttach.mimeType,
-                data: currentAttach.data
-              }
-            : null
+          attachment: currentAttach ? {
+            name: currentAttach.name,
+            mimeType: currentAttach.mimeType,
+            data: currentAttach.data
+          } : null,
+          documentId: currentAttach ? undefined : documentId || undefined
         },
         { timeout: 60000 }
       );
@@ -243,7 +266,7 @@ const DewateringChatbot = () => {
   const handleFeedback = async (idx, helpful, conversationId) => {
     setFeedbackGiven(prev => ({ ...prev, [idx]: helpful ? 'up' : 'down' }));
     try {
-      await api.post('/chat/feedback', { conversationId, messageIndex: idx, helpful });
+      await api.post('/chat/private/feedback', { conversationId, messageIndex: idx, helpful });
     } catch {
       // Telemetría no bloqueante
     }
@@ -346,7 +369,7 @@ const DewateringChatbot = () => {
                 <h3 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 700 }}>Ingeniero Virtual</h3>
                 <span style={{ fontSize: '0.73rem', opacity: 0.9, display: 'flex', alignItems: 'center', gap: '5px' }}>
                   <span style={{ width: 7, height: 7, backgroundColor: '#4ade80', borderRadius: '50%', display: 'inline-block' }}></span>
-                  En línea · Agente IA Multimodal
+                  En línea · Asistencia Técnica
                 </span>
               </div>
             </div>
@@ -451,6 +474,7 @@ const DewateringChatbot = () => {
                   ) : (
                     <>
                       <ReactMarkdown
+                        disallowedElements={['img']}
                         remarkPlugins={[remarkGfm]}
                         components={{
                           p: (props) => <p style={{ margin: '0 0 8px 0', lineHeight: 1.55 }} {...props} />,
@@ -483,7 +507,7 @@ const DewateringChatbot = () => {
                         {msg.text}
                       </ReactMarkdown>
 
-                      {msg.agentAction && msg.agentAction.type === 'QUOTATION_CREATED' && (
+                      {msg.agentAction && msg.agentAction.type === 'QUOTATION_DRAFT' && (
                         <div
                           style={{
                             marginTop: '10px',
@@ -501,26 +525,6 @@ const DewateringChatbot = () => {
                             <span>USD $ {Number(msg.agentAction.total).toLocaleString('en-US', { minimumFractionDigits: 2 })}</span>
                           </div>
                           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                            <a
-                              href={msg.agentAction.pdfUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              style={{
-                                flex: 1,
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                gap: '5px',
-                                backgroundColor: 'var(--accent-primary)',
-                                color: 'white',
-                                padding: '7px 10px',
-                                borderRadius: '8px',
-                                fontSize: '0.76rem',
-                                fontWeight: 600
-                              }}
-                            >
-                              <Download size={14} /> Descargar PDF (QR)
-                            </a>
                             <a
                               href={msg.agentAction.whatsappUrl}
                               target="_blank"
@@ -545,7 +549,7 @@ const DewateringChatbot = () => {
                         </div>
                       )}
 
-                      {idx > 0 && (
+                      {privateMode && msg.conversationId && idx > 0 && (
                         <div
                           style={{
                             marginTop: '6px',
@@ -674,16 +678,24 @@ const DewateringChatbot = () => {
           )}
 
           <div style={{ padding: '0.75rem 1rem', backgroundColor: 'var(--bg-primary)', borderTop: '1px solid var(--border-color)' }}>
-            <input
+            {!privateMode && <Link to="/dashboard" className="catalog-label">Abre tu panel para adjuntar documentos</Link>}
+            {privateMode && <input
               type="file"
               ref={fileInputRef}
               onChange={handleFileChange}
               accept=".pdf,.doc,.docx,.xls,.xlsx,.ods,.csv,.txt,.md,.json,.png,.jpg,.jpeg,.webp,application/pdf,image/*"
               style={{ display: 'none' }}
-            />
+            />}
 
+            {privateMode && savedDocuments.length > 0 && <label className="operations-form" style={{ marginBottom: '.5rem' }}>
+              <select className="input-control" aria-label="Documento guardado" value={documentId}
+                onChange={event => { setDocumentId(event.target.value); setAttachment(null); }} disabled={isLoading || Boolean(attachment)}>
+                <option value="">Consultar un documento guardado</option>
+                {savedDocuments.map(doc => <option key={doc.id} value={doc.id}>{doc.title}</option>)}
+              </select>
+            </label>}
             <form onSubmit={handleSend} style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
-              <button
+              {privateMode && <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={isLoading}
@@ -703,13 +715,13 @@ const DewateringChatbot = () => {
                 }}
               >
                 <Paperclip size={17} />
-              </button>
+              </button>}
 
               <input
                 type="text"
                 value={input}
                 onChange={e => setInput(e.target.value)}
-                placeholder={attachment ? 'Escribe tu consulta sobre el archivo...' : 'Escribe tu consulta o adjunta un archivo...'}
+                placeholder={attachment ? 'Escribe tu consulta sobre el archivo...' : privateMode ? 'Escribe tu consulta o adjunta un archivo…' : 'Escribe tu consulta…'}
                 style={{
                   flex: 1,
                   padding: '0.75rem 1rem',
@@ -724,18 +736,18 @@ const DewateringChatbot = () => {
 
               <button
                 type="submit"
-                disabled={(!input.trim() && !attachment) || isLoading}
+                disabled={(!input.trim() && !attachment && !documentId) || isLoading}
                 style={{
                   width: '40px',
                   height: '40px',
                   borderRadius: '50%',
-                  background: (input.trim() || attachment) && !isLoading ? 'var(--accent-primary)' : 'var(--bg-secondary)',
-                  color: (input.trim() || attachment) && !isLoading ? 'white' : 'var(--text-secondary)',
+                  background: (input.trim() || attachment || documentId) && !isLoading ? 'var(--accent-primary)' : 'var(--bg-secondary)',
+                  color: (input.trim() || attachment || documentId) && !isLoading ? 'white' : 'var(--text-secondary)',
                   border: 'none',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  cursor: (input.trim() || attachment) && !isLoading ? 'pointer' : 'not-allowed',
+                  cursor: (input.trim() || attachment || documentId) && !isLoading ? 'pointer' : 'not-allowed',
                   transition: 'all 0.2s',
                   flexShrink: 0
                 }}

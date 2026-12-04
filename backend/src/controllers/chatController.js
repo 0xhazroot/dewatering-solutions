@@ -2,7 +2,10 @@ import crypto from 'crypto';
 import { createRequire } from 'module';
 import jwt from 'jsonwebtoken';
 import { GoogleGenAI } from '@google/genai';
-import { query } from '../config/db.js';
+import { query, withQuotationTransaction } from '../config/db.js';
+import documentModel from '../models/documentModel.js';
+import { openStoredFile } from '../config/storage.js';
+import userModel from '../models/userModel.js';
 import leadModel from '../models/leadModel.js';
 import quotationModel from '../models/quotationModel.js';
 import pdfParse from 'pdf-parse-new';
@@ -184,7 +187,7 @@ export function detectAndRunSizingCalculator(userMessage) {
 // ============================================================================
 // HERRAMIENTA AUTÓNOMA #2: FUNCTION CALLING (CREACIÓN DE LEAD + COTIZACIÓN PDF)
 // ============================================================================
-async function detectAndRunQuotationAgent(userMessage, currentUserId = null, calcResult = null) {
+async function detectAndRunQuotationAgent(userMessage, account, sessionId, calcResult) {
   const msg = userMessage.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
   if (msg.includes('no quiero cotiza') || msg.includes('sin cotiza')) return null;
@@ -232,10 +235,10 @@ async function detectAndRunQuotationAgent(userMessage, currentUserId = null, cal
   const phoneMatch = userMessage.match(/(?:\+?51)?\s*9\d{2}[\s-]?\d{3}[\s-]?\d{3}/);
   const companyMatch = userMessage.match(/(?:empresa|minera|compañia|cia|para)\s+([A-ZÁÉÍÓÚÑ][a-záéíóúñA-ZÁÉÍÓÚÑ0-9\s.&-]{2,35})/);
 
-  const contactEmail = emailMatch ? emailMatch[0] : 'ingenieria.planta@corporacion-minera.pe';
+  const contactEmail = account?.email || emailMatch?.[0] || 'sin-contacto@example.invalid';
   const contactPhone = phoneMatch ? phoneMatch[0].replace(/\s+/g, '') : '+51956710062';
-  const companyName = companyMatch ? companyMatch[1].trim() : 'Cliente Corporativo (Chat Web)';
-  const contactName = 'Contacto Comercial';
+  const companyName = account?.company || companyMatch?.[1].trim() || 'Consulta web';
+  const contactName = account?.full_name || 'Contacto Comercial';
 
   const quantityMatch = msg.match(/(\d+)\s*(?:unidades|equipos|filtros|bombas)/);
   const quantity = quantityMatch ? Math.min(Math.max(parseInt(quantityMatch[1], 10), 1), 10) : 1;
@@ -245,65 +248,52 @@ async function detectAndRunQuotationAgent(userMessage, currentUserId = null, cal
   const tax = +(subtotal * 0.18).toFixed(2);
   const total = +(subtotal + tax).toFixed(2);
 
-  // 1. Registrar el Lead automáticamente en el CRM
-  const newLead = await leadModel.create({
-    contact_name: contactName,
-    contact_email: contactEmail,
-    contact_phone: contactPhone,
-    company_name: companyName,
-    company_sector: 'Minería e Industria',
-    source: 'CHAT_WEB',
-    service_interest: selectedProduct.name,
-    message: `Solicitud de cotización para ${quantity}x ${selectedProduct.name}. Consulta: "${userMessage}"`,
-    priority: 'URGENT'
-  });
-
-  // 2. Generar la Cotización Oficial (COT-YYYY-XXXX) en la Base de Datos (created_by UUID o NULL)
-  const quotationNumber = await quotationModel.getNextNumber();
+  const requestKey = crypto.createHash('sha256')
+    .update(JSON.stringify([account?.id || null, sessionId, msg])).digest('hex');
   const validUntil = new Date(Date.now() + 15 * 86400000).toISOString().split('T')[0];
-
-  const newQuotation = await quotationModel.create({
-    lead_id: newLead.id,
-    quotation_number: quotationNumber,
-    title: `Suministro Industrial: ${quantity}x ${selectedProduct.name}`,
-    description: `${selectedProduct.short_description} Origen: ${selectedProduct.origin}. Incluye garantías ISO 9001, dossier de calidad y soporte de comisionamiento en planta.`,
-    items: [
-      {
-        description: selectedProduct.name,
-        quantity,
-        unit_price: unitPrice,
-        subtotal
-      }
-    ],
-    subtotal,
-    tax,
-    total,
-    currency: 'USD',
-    status: 'SENT',
-    valid_until: validUntil,
-    created_by: currentUserId || null
+  const newQuotation = await withQuotationTransaction(async run => {
+    const existing = await quotationModel.findDraftRequest(requestKey, run);
+    if (existing) return existing;
+    const lead = await leadModel.create({
+      contact_name: contactName,
+      contact_email: contactEmail,
+      contact_phone: contactPhone,
+      company_name: companyName,
+      company_sector: 'Minería e Industria',
+      source: 'CHAT_WEB',
+      service_interest: selectedProduct.name,
+      message: `Solicitud de cotización para ${quantity} × ${selectedProduct.name}.`,
+      priority: 'HIGH'
+    }, run);
+    return quotationModel.create({
+      lead_id: lead.id,
+      title: `Suministro Industrial: ${quantity} × ${selectedProduct.name}`,
+      description: selectedProduct.short_description,
+      items: [{ description: selectedProduct.name, quantity, unit_price: unitPrice, subtotal }],
+      subtotal, tax, total, currency: 'USD', status: 'DRAFT', valid_until: validUntil,
+      client_id: account?.role === 'CLIENT' ? account.id : null,
+      request_key: requestKey
+    }, run);
   });
-
-  const dlToken = signQuotationDownloadToken(newQuotation.id);
-  const pdfUrl = `/api/quotations/${newQuotation.id}/pdf${dlToken ? `?dl_token=${encodeURIComponent(dlToken)}` : ''}`;
+  const quotationNumber = newQuotation.quotation_number;
   const waText = encodeURIComponent(
-    `Hola equipo comercial de Dewatering Solutions, el Ingeniero Virtual IA generó mi Pre-Cotización Oficial *${quotationNumber}* por *${quantity}x ${selectedProduct.name}* (Total: USD $ ${total.toLocaleString('en-US', { minimumFractionDigits: 2 })} inc. IGV) para *${companyName}*. Deseo coordinar los detalles técnicos.`
+    `Hola equipo comercial de Dewatering Solutions, el Ingeniero Virtual IA generó mi solicitud de cotización *${quotationNumber}* por *${quantity}x ${selectedProduct.name}* (Total: USD $ ${total.toLocaleString('en-US', { minimumFractionDigits: 2 })} inc. IGV) para *${companyName}*. Deseo coordinar los detalles técnicos.`
   );
   const whatsappUrl = `https://wa.me/${WHATSAPP_CORPORATE_NUMBER}?text=${waText}`;
 
   const markdownSummary = [
-    `He generado la pre-cotización **${quotationNumber}** a nombre de **${companyName}**:`,
+    `Registré el borrador **${quotationNumber}** a nombre de **${companyName}**:`,
     `- **Equipo:** ${quantity}x ${selectedProduct.name} (Origen: ${selectedProduct.origin})`,
     `- **Subtotal:** USD $ ${subtotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}`,
     `- **IGV (18%):** USD $ ${tax.toLocaleString('en-US', { minimumFractionDigits: 2 })}`,
     `- **Total estimado:** **USD $ ${total.toLocaleString('en-US', { minimumFractionDigits: 2 })}** (vigente hasta el ${validUntil})`,
     ``,
-    `Puedes descargar el PDF oficial con código QR o enviarlo directo a nuestro equipo por WhatsApp usando las opciones que aparecen debajo de este mensaje.`
+    `El equipo comercial revisará este borrador antes de emitir la cotización.`
   ].join('\n');
 
   return {
-    type: 'QUOTATION_CREATED',
-    leadId: newLead.id,
+    type: 'QUOTATION_DRAFT',
+    leadId: newQuotation.lead_id,
     quotationId: newQuotation.id,
     quotationNumber,
     equipment: `${quantity}x ${selectedProduct.name}`,
@@ -312,7 +302,6 @@ async function detectAndRunQuotationAgent(userMessage, currentUserId = null, cal
     tax,
     total,
     currency: 'USD',
-    pdfUrl,
     whatsappUrl,
     markdownSummary
   };
@@ -339,23 +328,24 @@ async function generateQueryEmbedding(text) {
   return null;
 }
 
-async function fetchKnowledgeData(userMessage) {
+async function fetchKnowledgeData(userMessage, account, useProviders) {
   let matchedChunks = [];
   let allRecentChunks = [];
   let products = [];
   let services = [];
 
+  const clientId = account?.role === 'CLIENT' ? account.id : null;
+  const visibleCorpus = "FROM document_embeddings e JOIN documents d ON d.id = e.document_id LEFT JOIN projects p ON p.id = d.project_id WHERE (d.ai_public OR ($1::uuid IS NOT NULL AND p.client_id = $1))";
+
   try {
-    const vector = await generateQueryEmbedding(userMessage);
+    const vector = useProviders ? await generateQueryEmbedding(userMessage) : null;
     if (vector) {
       const vectorStr = `[${vector.join(',')}]`;
       const searchRes = await query(
-        `SELECT chunk_text, metadata, 1 - (embedding <=> $1) as similarity 
-         FROM document_embeddings 
-         WHERE embedding IS NOT NULL
-         ORDER BY embedding <=> $1 
-         LIMIT 4`,
-        [vectorStr]
+        `SELECT e.chunk_text, e.metadata, 1 - (e.embedding <=> $2) AS similarity
+         ${visibleCorpus} AND e.embedding IS NOT NULL
+         ORDER BY e.embedding <=> $2 LIMIT 4`,
+        [clientId, vectorStr]
       );
       matchedChunks = searchRes.rows
         .filter(row => Number.isFinite(row.similarity) && row.similarity > 0.35)
@@ -365,7 +355,8 @@ async function fetchKnowledgeData(userMessage) {
 
   try {
     const docsRes = await query(
-      `SELECT chunk_text, metadata FROM document_embeddings ORDER BY id DESC LIMIT 15`
+      `SELECT e.chunk_text, e.metadata ${visibleCorpus} ORDER BY e.id DESC LIMIT 15`,
+      [clientId]
     );
     allRecentChunks = docsRes.rows.map(r => ({
       text: r.chunk_text,
@@ -627,14 +618,15 @@ function buildSmartRagResponse(userMessage, knowledge, calcResult, agentAction, 
 async function logConversationRecord({ sessionId, userId, userMessage, botResponse, sources }) {
   try {
     const res = await query(
-      `INSERT INTO chatbot_conversations (session_id, user_id, user_message, bot_response, sources)
-       VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+      `INSERT INTO chatbot_conversations (session_id, user_id, user_message, bot_response, sources, private_scope)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
       [
         sessionId || crypto.randomUUID(),
         userId || null,
         userMessage || '[Archivo Adjunto]',
         botResponse,
-        JSON.stringify(sources || [])
+        JSON.stringify(sources || []),
+        Boolean(userId)
       ]
     );
     return res.rows?.[0]?.id || null;
@@ -645,45 +637,75 @@ async function logConversationRecord({ sessionId, userId, userMessage, botRespon
 
 export const chatWithBot = async (req, res) => {
   try {
-    const { message, history, attachment, sessionId } = req.body;
+    const { message, history, attachment, documentId } = req.body;
+    const sessionId = typeof req.body.sessionId === 'string' ? req.body.sessionId.slice(0, 100) : null;
 
-    if (!message && !attachment) {
+    if (!message && !attachment && !documentId) {
       return res.status(400).json({ error: 'El mensaje o archivo no puede estar vacío.' });
     }
 
-    // Extraer usuario opcional si envía Authorization Bearer
-    let currentUserId = null;
-    try {
-      const authHeader = req.headers.authorization;
-      if (authHeader?.startsWith('Bearer ') && JWT_SECRET) {
-        const decoded = jwt.verify(authHeader.split(' ')[1], JWT_SECRET);
-        currentUserId = decoded.userId || null;
-      }
-    } catch (_) {}
+    const account = req.chatAccount || null;
+    const currentUserId = account?.id || null;
+    const useProviders = !account || process.env.CHAT_PRIVATE_PROVIDERS === 'true';
+    res.set('Cache-Control', 'private, no-store');
 
-    const parsedAttachment = await parseChatAttachment(attachment);
+    if ((attachment || documentId) && !account) {
+      return res.status(401).json({ error: 'Inicia sesión y adjunta tu documento desde tu panel.' });
+    }
+    const cleanUserText = typeof message === 'string' ? message.trim() : '';
+    if (!attachment && !documentId && /(?:otra empresa|otro cliente|terceros).*(?:privad|reservad)|(?:privad|reservad).*(?:otra empresa|otro cliente|terceros)/i.test(cleanUserText)) {
+      return res.json({ response: 'Solo puedo consultar información autorizada para tu cuenta o material público. Puedo ayudarte con una estimación si me compartes los datos del cálculo.', sources: [] });
+    }
+
+    let selectedAttachment = attachment;
+    if (documentId) {
+      const doc = await documentModel.findById(documentId);
+      const permitted = doc && doc.category !== 'RAG_KNOWLEDGE' && (
+        doc.is_public || account.role !== 'CLIENT' || String(doc.client_id) === String(account.id)
+      );
+      if (!permitted) return res.status(404).json({ error: 'Documento no disponible para tu cuenta.' });
+      const stored = await openStoredFile(doc.file_url);
+      if (!stored) return res.status(422).json({ error: 'Selecciona un documento que tenga un archivo cargado.' });
+      const limit = 10 * 1024 * 1024;
+      if (stored.size > limit) {
+        stored.stream.destroy();
+        return res.status(413).json({ error: 'El documento excede 10 MB.' });
+      }
+      let size = 0;
+      const buffers = [];
+      for await (const buffer of stored.stream) {
+        size += buffer.length;
+        if (size > limit) return res.status(413).json({ error: 'El documento excede 10 MB.' });
+        buffers.push(buffer);
+      }
+      selectedAttachment = { name: `${doc.title}.${doc.file_type || 'pdf'}`, data: Buffer.concat(buffers).toString('base64') };
+    }
+    const parsedAttachment = await parseChatAttachment(selectedAttachment);
     const attachmentSummary = parsedAttachment.summary;
     const isImage = parsedAttachment.isImage;
+    if (isImage && !useProviders) {
+      return res.status(422).json({ error: 'El análisis de imágenes requiere un proveedor autorizado. Puedes adjuntar un PDF con texto o una hoja de cálculo.' });
+    }
 
-    const cleanUserText = typeof message === 'string' ? message.trim() : '';
     const defaultAttachmentPrompt = isImage
       ? `El usuario adjuntó la imagen "${parsedAttachment.fileName}". Analiza con claridad lo que muestra la imagen (datos, equipos, texto, tablas o diagramas visibles) y pregúntale brevemente cómo deseas ayudarle.`
       : `El usuario adjuntó el archivo "${parsedAttachment.fileName}" sin escribir una pregunta adicional. Analiza su contenido extraído, resume de forma clara y estructurada sus datos principales y pregúntale en qué aspecto específico desea profundizar.`;
 
     const effectiveUserPrompt = [
       attachmentSummary,
-      cleanUserText || (attachment ? defaultAttachmentPrompt : '')
+      cleanUserText || (selectedAttachment ? defaultAttachmentPrompt : '')
     ].filter(Boolean).join('\n\n');
 
     const logLabel = cleanUserText || (parsedAttachment.fileName ? `[Archivo adjunto: ${parsedAttachment.fileName}]` : '[Consulta]');
 
     // 1. Ejecutar herramientas autónomas únicamente sobre el mensaje explícito del usuario
-    const calcResult = detectAndRunSizingCalculator(cleanUserText);
-    const agentAction = await detectAndRunQuotationAgent(cleanUserText, currentUserId, calcResult);
+    const calcResult = detectAndRunSizingCalculator(cleanUserText) ||
+      (/calcul|dimension/i.test(cleanUserText) && parsedAttachment.extractedText
+        ? detectAndRunSizingCalculator(`${cleanUserText} ${parsedAttachment.extractedText}`) : null);
+    const agentAction = await detectAndRunQuotationAgent(cleanUserText, account, sessionId || crypto.randomUUID(), calcResult);
 
     // 2. Recuperar contexto RAG y Catálogo según la consulta
-    const queryForKnowledge = cleanUserText || (parsedAttachment.extractedText ? parsedAttachment.extractedText.slice(0, 300) : '');
-    const knowledge = await fetchKnowledgeData(queryForKnowledge);
+    const knowledge = await fetchKnowledgeData(cleanUserText, account, useProviders);
     const ragSources = Array.from(
       new Set([
         ...knowledge.chunks.map(c => c.source).filter(Boolean),
@@ -699,8 +721,8 @@ export const chatWithBot = async (req, res) => {
     if (agentAction) {
       sections.push(
         `=== ACCIÓN TRANSACCIONAL YA EJECUTADA EN CRM ===\n` +
-        `INSTRUCCIÓN OBLIGATORIA: La pre-cotización ${agentAction.quotationNumber} YA fue emitida y registrada en la base de datos. ` +
-        `NO digas que necesitas más datos para generarla ni prometas prepararla después; confirma al cliente los detalles técnicos del equipo cotizado y recuérdale usar los botones inferiores para descargar su PDF con QR o contactar por WhatsApp.\n\n` +
+        `INSTRUCCIÓN OBLIGATORIA: La pre-cotización ${agentAction.quotationNumber} se guardó como borrador pendiente de revisión comercial. ` +
+        `NO digas que necesitas más datos para generarla ni prometas prepararla después; confirma al cliente los detalles técnicos del equipo cotizado y explícale que el equipo comercial debe revisarla antes de emitirla.\n\n` +
         agentAction.markdownSummary
       );
     }
@@ -727,7 +749,7 @@ export const chatWithBot = async (req, res) => {
     }
 
     const ragContext = sections.join('\n\n');
-    const dynamicSystemContext = `${baseSystemContext}\n\n--- MEMORIA RAG Y CATÁLOGO OFICIAL ---\n${ragContext}\n--------------------------------------`;
+    const dynamicSystemContext = `${baseSystemContext}\nPara solicitudes de información privada ajena, responde que solo puedes consultar información autorizada. No confirmes si existe el dato solicitado.\n\n--- MEMORIA RAG Y CATÁLOGO OFICIAL ---\n${ragContext}\n--------------------------------------`;
 
     const finalizeReply = (llmText) => {
       let cleaned = (llmText || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
@@ -739,7 +761,7 @@ export const chatWithBot = async (req, res) => {
       return cleaned;
     };
 
-    if (groqKey && !groqKey.includes('your_groq')) {
+    if (useProviders && (groqKey && !groqKey.includes('your_groq'))) {
       const groqModelsToTry = isImage
         ? ['qwen/qwen3.8-27b']
         : (process.env.GROQ_MODEL
@@ -818,7 +840,7 @@ export const chatWithBot = async (req, res) => {
       }
     }
 
-    if (openRouterKey && !openRouterKey.includes('your_key')) {
+    if (useProviders && (openRouterKey && !openRouterKey.includes('your_key'))) {
       try {
         const messagesPayload = [{ role: 'system', content: dynamicSystemContext }];
         if (Array.isArray(history)) {
@@ -880,7 +902,7 @@ export const chatWithBot = async (req, res) => {
     }
 
     const geminiClients = [aiVertex, ai].filter(Boolean);
-    if (geminiClients.length > 0) {
+    if (useProviders && geminiClients.length > 0) {
       const formattedContents = [];
       if (Array.isArray(history)) {
         history.forEach(msg => {
@@ -973,19 +995,41 @@ export const chatWithBot = async (req, res) => {
 
 export const submitChatFeedback = async (req, res) => {
   try {
-    const { conversationId, messageIndex, helpful, comment } = req.body;
+    const { conversationId, helpful } = req.body;
     const feedbackVal = helpful ? 'HELPFUL' : 'NOT_HELPFUL';
-    if (conversationId) {
+    if (conversationId && req.chatAccount) {
       await query(
-        `UPDATE chatbot_conversations SET feedback = $1 WHERE id = $2`,
-        [feedbackVal, conversationId]
+        `UPDATE chatbot_conversations SET feedback = $1 WHERE id = $2 AND user_id = $3 AND private_scope`,
+        [feedbackVal, conversationId, req.chatAccount.id]
       ).catch(() => {});
     }
     return res.status(200).json({
-      message: 'Feedback registrado en telemetría RLHF.',
-      recorded: { conversationId: conversationId || null, messageIndex, helpful: Boolean(helpful), comment: comment || null, timestamp: new Date().toISOString() }
+      message: 'Valoración recibida.',
+      helpful: Boolean(helpful)
     });
   } catch (_error) {
     return res.status(500).json({ error: 'No se pudo registrar el feedback.' });
   }
+};
+
+export const requireChatAccount = async (req, res, next) => {
+  try {
+    const account = await userModel.findById(req.user.userId);
+    if (!account?.is_active || account.role !== req.user.role) {
+      return res.status(403).json({ error: 'Se requiere una cuenta activa.' });
+    }
+    req.chatAccount = account;
+    next();
+  } catch (error) { next(error); }
+};
+
+export const getPrivateChatHistory = async (req, res, next) => {
+  try {
+    const { rows } = await query(
+      'SELECT id, user_message, bot_response FROM chatbot_conversations WHERE user_id = $1 AND private_scope ORDER BY id DESC LIMIT 30;',
+      [req.chatAccount.id]
+    );
+    res.set('Cache-Control', 'private, no-store');
+    res.json({ history: rows.reverse() });
+  } catch (error) { next(error); }
 };

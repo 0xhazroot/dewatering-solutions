@@ -101,7 +101,7 @@ const RegisterPage = () => {
 
             <div style={{ marginBottom: '1.5rem', textAlign: 'center' }}>
               <h2 style={{ fontSize: '1.5rem', marginBottom: '0.4rem', letterSpacing: '-0.02em' }}>Solicitud de Acceso</h2>
-              <p className="text-secondary" style={{ fontSize: '0.88rem' }}>Envíe sus datos para evaluación B2B</p>
+              <p className="text-secondary" style={{ fontSize: '0.88rem' }}>Complete los datos de su empresa para habilitar su acceso</p>
             </div>
             {errorMsg && <div style={{ background: 'rgba(239,68,68,0.08)', color: 'var(--danger)', padding: '0.75rem 1rem', borderRadius: 14, marginBottom: '1rem', fontSize: '0.85rem', border: '1px solid rgba(239,68,68,0.15)', fontWeight: 500 }}>{errorMsg}</div>}
             {successMsg && <div style={{ background: 'rgba(16,185,129,0.08)', color: 'var(--success)', padding: '0.75rem 1rem', borderRadius: 14, marginBottom: '1rem', fontSize: '0.85rem', border: '1px solid rgba(16,185,129,0.15)', fontWeight: 500 }}>{successMsg}</div>}

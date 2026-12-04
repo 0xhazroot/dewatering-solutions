@@ -147,3 +147,10 @@ export const getStats = async (req, res, next) => {
     res.json({ stats });
   } catch (error) { next(error); }
 };
+
+export const getClients = async (_req, res, next) => {
+  try {
+    const clients = await userModel.findActiveClients();
+    res.json({ clients });
+  } catch (error) { next(error); }
+};

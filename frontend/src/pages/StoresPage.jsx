@@ -65,7 +65,7 @@ const StoresPage = () => {
       }
       setShowModal(false);
       await fetchStores();
-      Swal.fire({ title: 'Guardado', text: 'Sede operativa actualizada en PostgreSQL.', icon: 'success', timer: 1500, showConfirmButton: false });
+      Swal.fire({ title: 'Guardado', text: 'Los datos de la sede se guardaron correctamente.', icon: 'success', timer: 1500, showConfirmButton: false });
     } catch (err) {
       setError(err.response?.data?.error || 'Error al guardar la sucursal.');
     }

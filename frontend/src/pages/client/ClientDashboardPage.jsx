@@ -10,7 +10,7 @@ const ClientDashboardPage = () => {
   const { user } = useAuth();
   const [projects, setProjects] = useState([]);
   const [quotations, setQuotations] = useState([]);
-  const [documentsCount, setDocumentsCount] = useState(4);
+  const [documentsCount, setDocumentsCount] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -25,7 +25,7 @@ const ClientDashboardPage = () => {
       if (quotRes.status === 'fulfilled') setQuotations(quotRes.value.data?.quotations || []);
       if (docRes.status === 'fulfilled') {
         const docs = docRes.value.data?.documents || [];
-        if (docs.length > 0) setDocumentsCount(docs.length);
+        setDocumentsCount(docs.length);
       }
       setLoading(false);
     });
@@ -37,8 +37,8 @@ const ClientDashboardPage = () => {
 
   return (
     <DashboardLayout
-      title={`Portal B2B — ${user?.company || 'Operación Minera'}`}
-      subtitle={`Bienvenido(a), ${user?.nombre_completo || user?.email || 'Cliente Corporativo'}`}
+      title={`Portal de Clientes — ${user?.company || 'Unidad Minera'}`}
+      subtitle={`Bienvenido(a), ${user?.full_name || user?.nombre_completo || user?.email || 'Área de Cliente'}`}
     >
       <div className="grid-3" style={{ marginBottom: '2rem' }}>
         <div className="card stat-card hover-float" onClick={() => navigate('/client/projects')} style={{ cursor: 'pointer' }}>
@@ -69,7 +69,7 @@ const ClientDashboardPage = () => {
           </div>
           <div className="stat-info">
             <p>Dossieres y Certificados ISO</p>
-            <h3>{loading ? '…' : documentsCount}</h3>
+            <h3>{loading ? '…' : documentsCount ?? '—'}</h3>
           </div>
           <ArrowRight size={18} color="var(--text-secondary)" style={{ marginLeft: 'auto' }} />
         </div>

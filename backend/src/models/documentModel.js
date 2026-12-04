@@ -2,10 +2,10 @@ import { query } from '../config/db.js';
 
 class DocumentModel {
   async create(data) {
-    const { title, description, category, file_url, file_size, file_type, is_public, project_id, product_id, uploaded_by } = data;
+    const { title, description, category, file_url, file_size, file_type, is_public, project_id, product_id, uploaded_by, content_sha256 } = data;
     const sql = `
-      INSERT INTO documents (title, description, category, file_url, file_size, file_type, is_public, project_id, product_id, uploaded_by)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *;
+      INSERT INTO documents (title, description, category, file_url, file_size, file_type, is_public, project_id, product_id, uploaded_by, content_sha256)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *;
     `;
     const result = await query(sql, [
       title,
@@ -17,7 +17,8 @@ class DocumentModel {
       Boolean(is_public),
       project_id || null,
       product_id || null,
-      uploaded_by || null
+      uploaded_by || null,
+      content_sha256 || null
     ]);
     return result.rows[0];
   }
@@ -89,6 +90,7 @@ class DocumentModel {
       if (data[f] !== undefined) { fields.push(`${f} = $${idx++}`); values.push(data[f]); }
     }
     if (!fields.length) return this.findById(id);
+    if (data.file_url !== undefined) fields.push('content_sha256 = NULL');
     values.push(id);
     const result = await query(`UPDATE documents SET ${fields.join(', ')} WHERE id = $${idx} RETURNING *;`, values);
     return result.rows[0];

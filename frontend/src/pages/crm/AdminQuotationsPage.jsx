@@ -1,13 +1,22 @@
+import { useAuth } from '../../context/AuthContext.jsx';
 import { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import DashboardLayout from '../../components/DashboardLayout.jsx';
-import { FileText, Plus, CheckCircle, XCircle, Clock, Download, Search, MessageCircle, QrCode } from 'lucide-react';
+import { FileText, Plus, Download, Search, MessageCircle, QrCode } from 'lucide-react';
 import Swal from 'sweetalert2';
 import api from '../../services/api.js';
+
+const QUOTATION_STATUS = {
+  DRAFT: ['Borrador', 'neutral'], SENT: ['Emitida', 'info'], VIEWED: ['Vista', 'info'],
+  PENDING: ['Pendiente', 'warning'], APPROVED: ['Aprobada', 'success'],
+  REJECTED: ['Rechazada', 'danger'], EXPIRED: ['Vencida', 'neutral']
+};
 
 const CORPORATE_WA = '51956710062';
 
 const AdminQuotationsPage = () => {
+  const { primaryRole } = useAuth();
+  const [statusFilter, setStatusFilter] = useState('ALL');
   const [searchParams] = useSearchParams();
   const initialVerify = searchParams.get('verify') || '';
 
@@ -71,7 +80,7 @@ const AdminQuotationsPage = () => {
         status: 'SENT',
         valid_until: validUntil
       });
-      Swal.fire('¡Éxito!', 'Cotización emitida (incluye sello QR). El cliente ya puede revisarla en su portal B2B.', 'success');
+      Swal.fire('¡Éxito!', 'Cotización emitida (incluye sello QR). El cliente ya puede revisarla en su Portal de Cliente.', 'success');
       setShowForm(false);
       setQuoteTitle('');
       setQuoteAmount('');
@@ -118,23 +127,60 @@ const AdminQuotationsPage = () => {
     const phone = rawPhone.length === 9 ? `51${rawPhone}` : rawPhone || CORPORATE_WA;
     const origin = window.location.origin;
     const dlSuffix = q.dl_token ? `?dl_token=${encodeURIComponent(q.dl_token)}` : '';
-    const pdfLink = `${origin}/api/quotations/${q.id}/pdf${dlSuffix}`;
+    const pdfLink = q.dl_token ? `${origin}/api/quotations/${q.id}/pdf${dlSuffix}` : `${origin}/client/quotations`;
     const msg = encodeURIComponent(
       `Estimado(a) *${q.lead_name || matchedLead?.contact_name || 'Cliente Corporativo'}* (*${q.lead_company || matchedLead?.company_name || 'Operación Minera'}*),\n\nLe compartimos nuestra Cotización Técnico-Comercial Oficial *${q.quotation_number}*:\n• *Proyecto:* ${q.title}\n• *Inversión Total:* ${q.currency || 'USD'} $ ${Number(q.total).toLocaleString('en-US', { minimumFractionDigits: 2 })}\n• *Descarga Directa PDF (con QR):* ${pdfLink}\n\nQuedamos atentos para coordinar la orden de compra o visita técnica.\n*Dewatering Solutions S.A.C. (ISO 9001)*`
     );
     return `https://wa.me/${phone}?text=${msg}`;
   };
 
+  const issueDraft = async quote => {
+    try {
+      const { data } = await api.get('/users/clients');
+      const options = Object.fromEntries(data.clients.map(client => [client.id, `${client.full_name} · ${client.email}`]));
+      options.external = 'Prospecto sin cuenta de cliente';
+      const selection = await Swal.fire({
+        title: 'Emitir cotización', text: 'Verifica el destinatario antes de emitir este borrador.',
+        input: 'select', inputOptions: options, inputValue: quote.client_id || '',
+        inputPlaceholder: 'Selecciona el destinatario', showCancelButton: true,
+        confirmButtonText: 'Emitir', cancelButtonText: 'Cancelar',
+        inputValidator: value => value ? undefined : 'Selecciona un destinatario.'
+      });
+      if (!selection.isConfirmed) return;
+      await api.put(`/quotations/${quote.id}`, {
+        client_id: selection.value === 'external' ? null : selection.value, status: 'SENT'
+      });
+      await fetchQuotationsAndLeads();
+    } catch (error) {
+      Swal.fire('No se pudo emitir', error.response?.data?.error || 'Intenta nuevamente.', 'error');
+    }
+  };
+
+  const removeQuotation = async quote => {
+    const result = await Swal.fire({
+      title: '¿Eliminar cotización?', text: quote.quotation_number, icon: 'warning',
+      showCancelButton: true, confirmButtonText: 'Eliminar', cancelButtonText: 'Cancelar'
+    });
+    if (!result.isConfirmed) return;
+    try {
+      await api.delete(`/quotations/${quote.id}`);
+      setQuotations(items => items.filter(item => item.id !== quote.id));
+    } catch (error) {
+      Swal.fire('No se pudo eliminar', error.response?.data?.error || 'Intenta nuevamente.', 'error');
+    }
+  };
+
   const filteredQuotations = quotations.filter(q =>
+    (statusFilter === 'ALL' || q.status === statusFilter) && (
     !search.trim() ||
     q.quotation_number?.toLowerCase().includes(search.toLowerCase()) ||
     q.title?.toLowerCase().includes(search.toLowerCase()) ||
     q.lead_name?.toLowerCase().includes(search.toLowerCase()) ||
-    q.lead_company?.toLowerCase().includes(search.toLowerCase())
+    q.lead_company?.toLowerCase().includes(search.toLowerCase()))
   );
 
   return (
-    <DashboardLayout title="Gestión de Cotizaciones (PDF + QR)" subtitle="Emisión de propuestas técnico-comerciales y envío omnicanal por WhatsApp Business">
+    <DashboardLayout title="Gestión de Cotizaciones" subtitle="Emite propuestas y compártelas por WhatsApp">
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1.5rem', gap: '1rem', flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', gap: '0.5rem', flex: 1, minWidth: '300px' }}>
           <div style={{ position: 'relative', flex: 1 }}>
@@ -149,6 +195,10 @@ const AdminQuotationsPage = () => {
             />
           </div>
         </div>
+        <select className="input-control" style={{ width: 'auto' }} aria-label="Filtrar por estado" value={statusFilter} onChange={event => setStatusFilter(event.target.value)}>
+          <option value="ALL">Todos los estados</option>
+          {Object.entries(QUOTATION_STATUS).map(([value, [label]]) => <option key={value} value={value}>{label}</option>)}
+        </select>
         <button className="btn btn-primary" onClick={() => setShowForm(!showForm)}>
           <Plus size={18} /> Nueva Cotización
         </button>
@@ -164,7 +214,7 @@ const AdminQuotationsPage = () => {
           </h3>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '1.5rem', marginBottom: '1.5rem' }}>
             <div>
-              <label style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-secondary)', display: 'block', marginBottom: '0.5rem' }}>Cliente / Empresa (Lead)</label>
+              <label style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-secondary)', display: 'block', marginBottom: '0.5rem' }}>Cliente o empresa</label>
               <select className="input-control" value={leadId} onChange={e => setLeadId(e.target.value)}>
                 <option value="">-- Seleccionar Cliente --</option>
                 {leads.map(l => (
@@ -228,12 +278,13 @@ const AdminQuotationsPage = () => {
                   {q.currency === 'PEN' ? 'S/.' : '$'} {Number(q.total).toLocaleString('en-US', { minimumFractionDigits: 2 })}
                 </td>
                 <td style={{ padding: '1.25rem 1.5rem' }}>
-                  {(q.status === 'PENDING' || q.status === 'DRAFT' || q.status === 'SENT') && <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', fontWeight: 600, color: 'var(--warning)', backgroundColor: 'rgba(245,158,11,0.1)', padding: '0.35rem 0.75rem', borderRadius: '20px' }}><Clock size={14}/> Emitida</span>}
-                  {q.status === 'APPROVED' && <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', fontWeight: 600, color: 'var(--success)', backgroundColor: 'rgba(16,185,129,0.1)', padding: '0.35rem 0.75rem', borderRadius: '20px' }}><CheckCircle size={14}/> Aprobada</span>}
-                  {q.status === 'REJECTED' && <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', fontWeight: 600, color: 'var(--danger)', backgroundColor: 'rgba(239,68,68,0.1)', padding: '0.35rem 0.75rem', borderRadius: '20px' }}><XCircle size={14}/> Rechazada</span>}
+                  <span className={`quotation-status quotation-status--${QUOTATION_STATUS[q.status]?.[1] || 'neutral'}`}>
+                    {QUOTATION_STATUS[q.status]?.[0] || 'Sin estado'}
+                  </span>
                 </td>
                 <td style={{ padding: '1.25rem 1.5rem', textAlign: 'right' }}>
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                    {q.status === 'DRAFT' ? <button className="btn btn-primary" onClick={() => issueDraft(q)}>Emitir borrador</button> : <>
                     <button
                       onClick={() => handleDownload(q)}
                       className="btn-outline"
@@ -260,7 +311,8 @@ const AdminQuotationsPage = () => {
                       }}
                     >
                       <MessageCircle size={16} /> WhatsApp
-                    </a>
+                    </a></>}
+                    {primaryRole === 'SUPER_ADMIN' && <button className="btn btn-ghost" onClick={() => removeQuotation(q)}>Eliminar</button>}
                   </div>
                 </td>
               </tr>

@@ -30,7 +30,7 @@ const ApprovalsPage = () => {
 
   const handleApprove = async (id, name) => {
     const result = await Swal.fire({
-      title: '¿Aprobar acceso corporativo B2B?',
+      title: '¿Aprobar solicitud de acceso?',
       text: `Se habilitará el ingreso al Portal del Cliente para ${name}.`,
       icon: 'question',
       showCancelButton: true,
@@ -79,10 +79,10 @@ const ApprovalsPage = () => {
   const pendingUsers = users.filter(u => !u.is_active && u.role === 'CLIENT');
 
   return (
-    <DashboardLayout title="Aprobación de Clientes B2B" subtitle="Validación de solicitudes de acceso al Portal Corporativo Minero">
+    <DashboardLayout title="Solicitudes de Acceso" subtitle="Validación de solicitudes de acceso al Portal Corporativo Minero">
       <div style={{ marginBottom: '3rem' }}>
         <h3 style={{ fontSize: '1.2rem', marginBottom: '1rem', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <Clock size={20} color="var(--accent-primary)" /> Solicitudes B2B Pendientes ({pendingUsers.length})
+          <Clock size={20} color="var(--accent-primary)" /> Solicitudes Pendientes ({pendingUsers.length})
         </h3>
 
         {loading ? (
@@ -104,7 +104,7 @@ const ApprovalsPage = () => {
                   </div>
                   <div>
                     <h4 style={{ margin: 0, fontSize: '1.08rem', color: 'var(--text-primary)' }}>{user.full_name || 'Sin Nombre'}</h4>
-                    <span style={{ fontSize: '0.75rem', padding: '0.2rem 0.5rem', borderRadius: '100px', backgroundColor: 'rgba(245,158,11,0.1)', color: '#f59e0b', fontWeight: 600 }}>En Revisión B2B</span>
+                    <span style={{ fontSize: '0.75rem', padding: '0.2rem 0.5rem', borderRadius: '100px', backgroundColor: 'rgba(245,158,11,0.1)', color: '#f59e0b', fontWeight: 600 }}>Pendiente de validación</span>
                   </div>
                 </div>
 

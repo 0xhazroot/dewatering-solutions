@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { ROLE_LABELS } from '../context/roleLabels.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import api from '../services/api.js';
 import DashboardLayout from '../components/DashboardLayout.jsx';
@@ -235,7 +236,7 @@ const ProfilePage = () => {
                   </h2>
                   <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', marginBottom: '1rem' }}>{profileData.email}</p>
                   <div style={{ marginBottom: '1.5rem' }}>
-                    <span className="badge badge-success">{profileData.role}</span>
+                    <span className="badge badge-success">{ROLE_LABELS[profileData.role] || 'Sin rol'}</span>
                   </div>
 
                   <div style={{ width: '100%', borderTop: '1px solid var(--border-color)', paddingTop: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1rem', textAlign: 'left' }}>
@@ -325,7 +326,7 @@ const ProfilePage = () => {
               {isMfaActive && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', marginTop: '0.75rem' }}>
                   <span style={{ fontSize: '0.85rem', color: 'var(--success)', fontWeight: 600 }}>
-                    ✅ Su cuenta está protegida con verificación en dos pasos.
+                    Su cuenta está protegida con verificación en dos pasos.
                   </span>
                   <button onClick={handleDisableMfa} disabled={isLoading} className="btn-outline" style={{ color: 'var(--danger)', borderColor: 'rgba(239,68,68,0.3)' }}>
                     Desactivar MFA

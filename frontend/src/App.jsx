@@ -11,6 +11,7 @@ import {
 import MfaPage from './pages/MfaPage.jsx';
 import RegisterPage from './pages/RegisterPage.jsx';
 import ForgotPasswordPage from './pages/ForgotPasswordPage.jsx';
+import AdminProjectsPage from './pages/AdminProjectsPage.jsx';
 import DashboardPage from './pages/DashboardPage.jsx';
 import InventoryPage from './pages/InventoryPage.jsx';
 import StoresPage from './pages/StoresPage.jsx';
@@ -100,6 +101,7 @@ const App = () => {
 
           {/* Rutas Protegidas — Acceso según RBAC */}
           <Route path="/dashboard" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
+          <Route path="/admin/projects" element={<ProtectedRoute requiredRoles={['SUPER_ADMIN', 'OPERATOR']}><AdminProjectsPage /></ProtectedRoute>} />
           <Route path="/inventory" element={<ProtectedRoute requiredRoles={['SUPER_ADMIN', 'OPERATOR']}><InventoryPage /></ProtectedRoute>} />
           <Route path="/stores" element={<ProtectedRoute requiredRoles={['SUPER_ADMIN', 'OPERATOR']}><StoresPage /></ProtectedRoute>} />
           <Route path="/staff" element={<Navigate to="/roles" replace />} />

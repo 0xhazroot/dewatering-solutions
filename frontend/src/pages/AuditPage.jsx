@@ -4,22 +4,29 @@ import { Search, Filter, Download, ShieldAlert } from 'lucide-react';
 import api from '../services/api.js';
 
 const badgeMap = {
-  CREATE: { bg: 'rgba(16,185,129,0.1)', color: '#10b981', label: 'CREATE' },
-  UPLOAD: { bg: 'rgba(16,185,129,0.1)', color: '#10b981', label: 'UPLOAD' },
-  UPDATE: { bg: 'rgba(37,99,235,0.1)', color: '#2563eb', label: 'UPDATE' },
-  UPDATE_STATUS: { bg: 'rgba(6,182,212,0.1)', color: '#06b6d4', label: 'UPDATE_STATUS' },
-  DELETE: { bg: 'rgba(239,68,68,0.1)', color: '#ef4444', label: 'DELETE' },
-  LOGIN: { bg: 'rgba(139,92,246,0.1)', color: '#8b5cf6', label: 'LOGIN' },
-  LOGIN_MFA: { bg: 'rgba(139,92,246,0.1)', color: '#8b5cf6', label: 'LOGIN_MFA' },
-  REGISTER: { bg: 'rgba(245,158,11,0.1)', color: '#f59e0b', label: 'REGISTER' }
+  CHANGE_PASSWORD: { label: 'Cambio de contraseña' },
+  RECOVERY_REQUEST: { label: 'Solicitud de recuperación' },
+  RESET_PASSWORD_MFA: { label: 'Restablecimiento de contraseña' },
+  UPDATE_PROFILE: { label: 'Actualización de perfil' },
+  MFA_ENABLED: { label: 'Verificación en dos pasos activada' },
+  MFA_DISABLED: { label: 'Verificación en dos pasos desactivada' },
+  DOWNLOAD: { bg: 'rgba(37,99,235,0.1)', color: '#2563eb', label: 'Descarga de documento' },
+  CREATE: { bg: 'rgba(16,185,129,0.1)', color: '#10b981', label: 'Creación' },
+  UPLOAD: { bg: 'rgba(16,185,129,0.1)', color: '#10b981', label: 'Carga de Archivo' },
+  UPDATE: { bg: 'rgba(37,99,235,0.1)', color: '#2563eb', label: 'Actualización' },
+  UPDATE_STATUS: { bg: 'rgba(6,182,212,0.1)', color: '#06b6d4', label: 'Cambio de Estado' },
+  DELETE: { bg: 'rgba(239,68,68,0.1)', color: '#ef4444', label: 'Eliminación' },
+  LOGIN: { bg: 'rgba(139,92,246,0.1)', color: '#8b5cf6', label: 'Inicio de Sesión' },
+  LOGIN_MFA: { bg: 'rgba(139,92,246,0.1)', color: '#8b5cf6', label: 'Acceso con MFA' },
+  REGISTER: { bg: 'rgba(245,158,11,0.1)', color: '#f59e0b', label: 'Solicitud de Registro' }
 };
 
 const ENTITY_OPTIONS = [
   { value: 'USER', label: 'Usuarios y Accesos' },
-  { value: 'LEAD', label: 'Prospectos CRM' },
+  { value: 'LEAD', label: 'Prospectos' },
   { value: 'QUOTATION', label: 'Cotizaciones' },
   { value: 'PROJECT', label: 'Proyectos' },
-  { value: 'DOCUMENT', label: 'Documentos / S3' },
+  { value: 'DOCUMENT', label: 'Documentos Técnicos' },
   { value: 'PRODUCT', label: 'Inventario Equipos' },
   { value: 'STORE', label: 'Sucursales' }
 ];
@@ -82,7 +89,7 @@ const AuditPage = () => {
   };
 
   return (
-    <DashboardLayout title="Auditoría Forense" subtitle="Bitácora inmutable de mutaciones y accesos del sistema (ISO 9001)">
+    <DashboardLayout title="Registro de Auditoría" subtitle="Historial de operaciones, accesos y trazabilidad del sistema (ISO 9001)">
       {stats && (
         <div className="grid-4" style={{ marginBottom: '1.5rem', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}>
           <div className="card" style={{ padding: '1.25rem 1.5rem', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
@@ -136,7 +143,7 @@ const AuditPage = () => {
             <select className="input-control" value={filterAction} onChange={e => { setLoading(true); setFilterAction(e.target.value); }} style={{ width: 'auto', minWidth: 170 }}>
               <option value="">Todas las acciones</option>
               {['LOGIN', 'CREATE', 'UPLOAD', 'UPDATE', 'UPDATE_STATUS', 'DELETE', 'REGISTER', 'CHANGE_PASSWORD'].map(a => (
-                <option key={a} value={a}>{a}</option>
+                <option key={a} value={a}>{badgeMap[a].label}</option>
               ))}
             </select>
           </div>
@@ -151,7 +158,7 @@ const AuditPage = () => {
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
               <tr style={{ borderBottom: '1px solid var(--border-color)' }}>
-                {['Acción', 'Módulo', 'ID Registro', 'Responsable', 'Detalle JSONB', 'Fecha'].map(h => (
+                {['Acción', 'Módulo', 'ID Registro', 'Responsable', 'Detalle del Cambio', 'Fecha'].map(h => (
                   <th key={h} style={{ textAlign: 'left', padding: '0.75rem 1.25rem', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>{h}</th>
                 ))}
               </tr>
@@ -205,7 +212,7 @@ const AuditPage = () => {
 
       <div style={{ marginTop: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
         <span>Mostrando {filtered.length} de {logs.length} registros</span>
-        <span style={{ opacity: 0.7 }}>Trazabilidad Forense Inmutable — Zero-Trust Audit Trail</span>
+        <span style={{ opacity: 0.7 }}>Registro oficial de trazabilidad — Sistema de Gestión ISO 9001:2015</span>
       </div>
     </DashboardLayout>
   );

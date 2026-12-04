@@ -285,3 +285,23 @@ ALTER TABLE audit_logs ADD CONSTRAINT audit_logs_user_id_fkey FOREIGN KEY (user_
 DROP INDEX IF EXISTS idx_embeddings_vector;
 DROP INDEX IF EXISTS idx_document_embeddings_embedding;
 
+
+-- Visibilidad explícita del corpus y titular de las cotizaciones.
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS ai_public boolean NOT NULL DEFAULT false;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS client_id uuid REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS request_key text;
+CREATE INDEX IF NOT EXISTS idx_quotations_client_id ON quotations(client_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_quotations_request_key ON quotations(request_key) WHERE request_key IS NOT NULL;
+
+-- Vincular datos anteriores cuando el correo coincide con una sola cuenta activa.
+WITH owners AS (
+  SELECT lower(email) AS email, min(id::text)::uuid AS id
+  FROM users WHERE role = 'CLIENT' AND is_active = true
+  GROUP BY lower(email) HAVING count(*) = 1
+)
+UPDATE quotations q SET client_id = owners.id
+FROM leads l JOIN owners ON lower(l.contact_email) = owners.email
+WHERE q.lead_id = l.id AND q.client_id IS NULL;
+
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS content_sha256 text;
+ALTER TABLE chatbot_conversations ADD COLUMN IF NOT EXISTS private_scope boolean NOT NULL DEFAULT false;

@@ -10,9 +10,9 @@
     "db:seed": "node scripts/migrations/seed_dewatering.js",
     "migrate": "node scripts/migrations/migrate.js",
     "seed": "node scripts/migrations/seed_dewatering.js",
-    "test:unit": "node --test tests/unit.test.js",
-    "test:integration": "node --test tests/integration.test.js",
-    "test": "node --check src/server.js && node --check src/app.js && node --test tests/*.test.js"
+    "test:unit": "node tests/unit.test.js",
+    "test:integration": "node tests/integration.test.js",
+    "test": "node --check src/server.js && node --check src/app.js && node tests/unit.test.js && node tests/integration.test.js"
   },
   "keywords": [],
   "author": "",

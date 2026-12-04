@@ -21,7 +21,7 @@ const errorHandler = (err, req, res, _next) => {
 
   const statusCode = err.statusCode || 500;
   const isProd = process.env.NODE_ENV === 'production';
-  const message = statusCode >= 500 && isProd
+  const message = statusCode === 503 ? 'Servicio temporalmente no disponible.' : statusCode >= 500 && isProd
     ? 'Error interno del servidor.'
     : (err.message || 'Error interno del servidor.');
 

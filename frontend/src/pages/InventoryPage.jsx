@@ -26,8 +26,7 @@ const InventoryPage = () => {
     name: '',
     category: 'Filtros Prensa',
     short_description: '',
-    origin: 'Italia',
-    slug: ''
+    origin: 'Italia'
   });
 
   const fetchProducts = useCallback(async () => {
@@ -53,13 +52,7 @@ const InventoryPage = () => {
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
-    setFormData(prev => {
-      const updated = { ...prev, [name]: value };
-      if (name === 'name' && !prev.id) {
-        updated.slug = value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-      }
-      return updated;
-    });
+    setFormData(prev => ({ ...prev, [name]: value }));
   };
 
   const openModal = (product = null) => {
@@ -69,11 +62,10 @@ const InventoryPage = () => {
         name: product.name,
         category: product.category || 'Filtros Prensa',
         short_description: product.short_description || '',
-        origin: product.origin || 'Italia',
-        slug: product.slug || ''
+        origin: product.origin || 'Italia'
       });
     } else {
-      setFormData({ id: null, name: '', category: 'Filtros Prensa', short_description: '', origin: 'Italia', slug: '' });
+      setFormData({ id: null, name: '', category: 'Filtros Prensa', short_description: '', origin: 'Italia' });
     }
     setShowModal(true);
   };
@@ -87,14 +79,19 @@ const InventoryPage = () => {
         name: formData.name,
         category: formData.category,
         short_description: formData.short_description,
-        origin: formData.origin,
-        slug: formData.slug
+        origin: formData.origin
       };
       if (formData.id) {
         await api.put(`/products/${formData.id}`, payload);
         Swal.fire('Éxito', 'Equipo actualizado correctamente en el catálogo público.', 'success');
       } else {
-        await api.post('/products', payload);
+        const slug = payload.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-z0-9]+/g, '-').slice(0, 200).replace(/^-|-$/g, '');
+        if (!slug) {
+          Swal.fire('Revisa el nombre', 'Escribe un nombre con letras o números para guardar el equipo.', 'warning');
+          return;
+        }
+        await api.post('/products', { ...payload, slug });
         Swal.fire('Éxito', 'Equipo añadido al catálogo.', 'success');
       }
       closeModal();
@@ -128,7 +125,7 @@ const InventoryPage = () => {
   };
 
   return (
-    <DashboardLayout title="Inventario de Equipos" subtitle="Catálogo sincronizado con el portal público y el Ingeniero Virtual IA">
+    <DashboardLayout title="Inventario de Equipos" subtitle="Gestión del catálogo oficial de maquinaria, equipos y repuestos">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
         <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{products.length} equipos registrados</span>
         <button onClick={() => openModal()} className="btn btn-primary">
@@ -230,11 +227,6 @@ const InventoryPage = () => {
                     <label className="input-label">Origen (Fabricación)</label>
                     <input type="text" className="input-control" name="origin" value={formData.origin} onChange={handleInputChange} placeholder="Italia / Sudáfrica" />
                   </div>
-                </div>
-
-                <div className="input-group">
-                  <label className="input-label">Identificador URL (Slug)</label>
-                  <input type="text" className="input-control" name="slug" value={formData.slug} onChange={handleInputChange} required placeholder="filtro-prensa-fpa-1500" />
                 </div>
 
                 <div className="input-group">

@@ -1,15 +1,50 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Package, Cog, ArrowRight, ShieldCheck } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { ArrowRight, Cog, Droplets, Filter, Layers, Package, Waves } from 'lucide-react';
+import FormDialog from '../../components/FormDialog.jsx';
 import api from '../../services/api.js';
+import { PRODUCT_CATEGORIES, contactLink, normalizeText, productCategory, productImage } from './catalog.js';
 
-function resolveEquipImg(p) {
-  if (Array.isArray(p.image_urls) && p.image_urls.length > 0) return p.image_urls[0];
-  const cat = (p.category || '').toLowerCase();
-  if (cat.includes('filtro')) return '/images/filtro-prensa.webp';
-  if (cat.includes('espesador')) return '/images/espesador-roytec.webp';
-  if (cat.includes('bomba')) return '/images/bomba-pemo.webp';
-  return '/images/centrifuga.webp';
+const CATEGORY_ICONS = [Filter, Layers, Waves, Droplets, Cog];
+
+function specifications(value) {
+  if (typeof value === 'string') {
+    try {
+      return JSON.parse(value) || {};
+    } catch {
+      return { Detalle: value };
+    }
+  }
+  return value || {};
+}
+
+function formatSpecification(value) {
+  if (Array.isArray(value)) return value.map(formatSpecification).join(', ');
+  if (value && typeof value === 'object') {
+    return Object.entries(value).map(([key, detail]) => `${key.replaceAll('_', ' ')}: ${formatSpecification(detail)}`).join(' · ');
+  }
+  if (typeof value === 'boolean') return value ? 'Sí' : 'No';
+  return value ?? '—';
+}
+
+function ProductSheet({ product, onClose }) {
+  const entries = Object.entries(specifications(product.specifications));
+  return (
+    <FormDialog title={product.name} onClose={onClose}>
+      <img className="product-sheet-image" src={productImage(product)} alt={product.name} />
+      <div className="product-sheet-detail">
+        <p><strong>Origen</strong> {product.origin || 'Por confirmar'}</p>
+        <p>{product.full_description || product.short_description}</p>
+        {entries.length > 0 ? <div className="operations-table"><table>
+          <caption>Especificaciones técnicas</caption>
+          <tbody>{entries.map(([name, value]) => <tr key={name}>
+            <th scope="row">{name.replaceAll('_', ' ')}</th><td>{formatSpecification(value)}</td>
+          </tr>)}</tbody>
+        </table></div> : <p>Solicite las especificaciones al equipo comercial.</p>}
+        <Link className="btn btn-primary" to={contactLink(product.name, 'equipo')}>Solicitar cotización <ArrowRight size={16} /></Link>
+      </div>
+    </FormDialog>
+  );
 }
 
 const MARCAS = [
@@ -55,133 +90,90 @@ const REPUESTOS = [
 ];
 
 const ProductosPage = () => {
-  const [catalogProducts, setCatalogProducts] = useState([]);
+  const [products, setProducts] = useState([]);
+  const [loadState, setLoadState] = useState('loading');
+  const [search, setSearch] = useState('');
+  const [selected, setSelected] = useState(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const category = PRODUCT_CATEGORIES.find(item => item.key === searchParams.get('categoria'));
 
   useEffect(() => {
-    let active = true;
-    api.get('/products')
-      .then(res => { if (active) setCatalogProducts(res.data?.products || []); })
-      .catch(() => {});
-    return () => { active = false; };
+    const controller = new AbortController();
+    api.get('/products', { signal: controller.signal }).then(({ data }) => {
+      setProducts((data.products || []).filter(item => item.is_active !== false));
+      setLoadState('ready');
+    }).catch(() => {
+      if (!controller.signal.aborted) setLoadState('error');
+    });
+    return () => controller.abort();
   }, []);
 
+  const matching = products.filter(product => normalizeText(
+    [product.name, product.category, JSON.stringify(product.specifications)].join(' ')
+  ).includes(normalizeText(search.trim())));
+  const parts = REPUESTOS.filter(item => normalizeText(item.nombre + ' ' + item.desc).includes(normalizeText(search.trim())));
+  const filtered = category ? matching.filter(product => productCategory(product)?.key === category.key) : matching;
+  const showParts = !category || category.key === 'repuestos';
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column' }}>
-      <section style={{
-        background: 'linear-gradient(rgba(10, 22, 40, 0.78), rgba(10, 22, 40, 0.9)), url("/images/filtro-prensa.webp")',
-        backgroundSize: 'cover',
-        backgroundPosition: 'center',
-        padding: '6rem 5%',
-        textAlign: 'center',
-        color: 'white'
-      }}>
-        <div style={{ maxWidth: '900px', margin: '0 auto' }}>
-          <div style={{ width: 60, height: 60, borderRadius: '15px', background: 'rgba(59, 130, 246, 0.25)', border: '1px solid rgba(255,255,255,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.5rem', color: 'white' }}>
-            <Package size={30} />
-          </div>
-          <h1 style={{ fontSize: 'clamp(2.2rem, 4vw, 3.3rem)', fontWeight: 800, marginBottom: '1.2rem', color: 'white', letterSpacing: '-0.8px' }}>
-            Catálogo de Equipos y Marcas Representadas
-          </h1>
-          <p style={{ fontSize: '1.15rem', color: '#cbd5e1', lineHeight: 1.6, fontWeight: 300 }}>
-            Tecnología europea y sudafricana de alto rendimiento para filtración a presión, espesamiento y bombeo de pulpas abrasivas.
-          </p>
-        </div>
+    <>
+      <section className="catalog-hero" style={{ '--catalog-hero-image': 'url(/images/filtro-prensa.webp)' }}>
+        <h1>Catálogo de equipos</h1>
+        <p>Maquinaria para filtración a presión, espesamiento y bombeo de pulpas abrasivas.</p>
       </section>
-
-      {catalogProducts.length > 0 && (
-        <section style={{ padding: '4.5rem 5% 2rem', backgroundColor: 'var(--bg-primary)' }}>
-          <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem', flexWrap: 'wrap', gap: '1rem' }}>
-              <div>
-                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--accent-primary)', textTransform: 'uppercase', letterSpacing: 1 }}>Stock & Suministro Directo</span>
-                <h2 style={{ fontSize: '2rem', fontWeight: 800, marginTop: '0.3rem' }}>Modelos Disponibles en Catálogo</h2>
-              </div>
-              <Link to="/contacto" className="btn btn-primary">Cotizar Equipo <ArrowRight size={16} /></Link>
+      <section className="catalog-shell">
+        <div className="catalog-filters" aria-label="Categorías de equipos">
+          <button type="button" aria-pressed={!category} onClick={() => setSearchParams({})}><Package size={17} /> Todos <span>{matching.length + parts.length}</span></button>
+          {PRODUCT_CATEGORIES.map((item, index) => {
+            const Icon = CATEGORY_ICONS[index];
+            const count = matching.filter(product => productCategory(product)?.key === item.key).length + (item.key === 'repuestos' ? parts.length : 0);
+            return <button type="button" key={item.key} aria-pressed={category?.key === item.key} onClick={() => setSearchParams({ categoria: item.key })}>
+              <Icon size={17} /> {item.label} <span>{count}</span>
+            </button>;
+          })}
+        </div>
+        <input className="input-control catalog-search" type="search" placeholder="Buscar por equipo o especificación" aria-label="Buscar por equipo o especificación" value={search} onChange={event => setSearch(event.target.value)} />
+        {loadState === 'loading' && <p role="status">Cargando equipos…</p>}
+        {loadState === 'error' && <p role="alert">El catálogo de equipos no está disponible por el momento.</p>}
+        {loadState === 'ready' && !filtered.length && (!showParts || !parts.length) && <p>No hay equipos que coincidan con la búsqueda.</p>}
+        <div className="catalog-grid">
+          {filtered.map(product => <article key={product.id} className="card catalog-card">
+            <img src={productImage(product)} alt="" loading="lazy" />
+            <div className="catalog-card-body">
+              <span className="catalog-label">{product.category}</span>
+              <h2>{product.name}</h2>
+              <p>{product.short_description}</p>
+              <button className="btn btn-ghost" onClick={() => setSelected(product)}>Ver ficha técnica <ArrowRight size={16} /></button>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(330px, 1fr))', gap: '1.75rem' }}>
-              {catalogProducts.map(prod => {
-                const specs = typeof prod.specifications === 'string' ? JSON.parse(prod.specifications || '{}') : (prod.specifications || {});
-                return (
-                  <div key={prod.id} className="card hover-float" style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-                    <div style={{ height: 185, position: 'relative' }}>
-                      <img src={resolveEquipImg(prod)} alt={prod.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                      <span style={{ position: 'absolute', top: 12, right: 12, background: 'rgba(15,23,42,0.85)', color: 'white', padding: '0.25rem 0.75rem', borderRadius: 99, fontSize: '0.75rem', fontWeight: 600 }}>
-                        <ShieldCheck size={12} style={{ display: 'inline', marginRight: 4 }} /> {prod.origin || 'Importado'}
-                      </span>
-                    </div>
-                    <div style={{ padding: '1.5rem', flex: 1, display: 'flex', flexDirection: 'column' }}>
-                      <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--accent-primary)' }}>{prod.category}</span>
-                      <h3 style={{ fontSize: '1.15rem', margin: '0.35rem 0 0.65rem' }}>{prod.name}</h3>
-                      <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', lineHeight: 1.55, flex: 1, marginBottom: '1rem' }}>{prod.short_description}</p>
-                      {Object.keys(specs).length > 0 && (
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', paddingTop: '0.85rem', borderTop: '1px solid var(--border-color)' }}>
-                          {Object.entries(specs).map(([k, v]) => (
-                            <span key={k} style={{ fontSize: '0.74rem', backgroundColor: 'var(--bg-primary)', padding: '0.2rem 0.55rem', borderRadius: 6, color: 'var(--text-primary)', fontWeight: 600 }}>
-                              {k.replace(/_/g, ' ')}: {v}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
+          </article>)}
+          {showParts && parts.map(part => <article key={part.nombre} className="card catalog-card">
+            <img src="/images/mantenimiento.webp" alt="" loading="lazy" />
+            <div className="catalog-card-body">
+              <span className="catalog-label">Repuestos y postventa</span>
+              <h2>{part.nombre}</h2>
+              <p>{part.desc}</p>
+              <Link className="btn btn-ghost" to={contactLink(part.nombre, 'equipo')}>Consultar disponibilidad <ArrowRight size={16} /></Link>
             </div>
-          </div>
-        </section>
-      )}
-
-      <section style={{ padding: '4.5rem 5%', backgroundColor: 'var(--bg-primary)' }}>
-        <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
-          <h2 style={{ fontSize: '2rem', fontWeight: 800, marginBottom: '2rem', textAlign: 'center' }}>Alianzas Tecnológicas Internacionales</h2>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '2.5rem' }}>
-            {MARCAS.map((marca) => (
-              <div key={marca.nombre} className="card hover-float" style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-                <div style={{ height: '210px', backgroundColor: 'var(--border-color)', position: 'relative' }}>
-                  <img src={marca.img} alt={marca.nombre} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                  <span style={{ position: 'absolute', top: '15px', right: '15px', fontSize: '0.8rem', fontWeight: 600, backgroundColor: 'rgba(255,255,255,0.92)', padding: '0.35rem 0.9rem', borderRadius: '20px', color: 'var(--text-primary)' }}>
-                    {marca.pais}
-                  </span>
-                </div>
-                <div style={{ padding: '2rem', display: 'flex', flexDirection: 'column', flex: 1 }}>
-                  <h3 style={{ fontSize: '1.55rem', fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 0.35rem 0' }}>{marca.nombre}</h3>
-                  <h4 style={{ fontSize: '1rem', color: 'var(--accent-primary)', marginBottom: '0.9rem' }}>{marca.especialidad}</h4>
-                  <p style={{ color: 'var(--text-secondary)', lineHeight: 1.6, marginBottom: '1.5rem', flex: 1 }}>{marca.descripcion}</p>
-                  <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '1.25rem' }}>
-                    <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
-                      {marca.productos.map((prod) => (
-                        <li key={prod} style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
-                          <ArrowRight size={14} color="var(--accent-primary)" /> {prod}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
+          </article>)}
         </div>
       </section>
-
-      <section style={{ padding: '5rem 5%', backgroundColor: 'var(--bg-secondary)', borderTop: '1px solid var(--border-color)' }}>
-        <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
-          <div style={{ textAlign: 'center', marginBottom: '3.5rem' }}>
-            <h2 style={{ fontSize: '2.3rem', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '0.8rem' }}>Post-Venta, Telas y Repuestos Certificados</h2>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', maxWidth: '620px', margin: '0 auto' }}>Stock permanente de consumibles y rehabilitación integral con garantía de fábrica.</p>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '1.75rem' }}>
-            {REPUESTOS.map((rep) => (
-              <div key={rep.nombre} style={{ padding: '2rem', backgroundColor: 'var(--bg-primary)', borderRadius: '15px', border: '1px solid var(--border-color)' }}>
-                <Cog size={30} color="var(--accent-primary)" style={{ marginBottom: '1rem' }} />
-                <h3 style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '0.5rem' }}>{rep.nombre}</h3>
-                <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.5 }}>{rep.desc}</p>
-              </div>
-            ))}
-          </div>
+      {!category && !search && <section className="catalog-shell">
+        <h2>Marcas representadas</h2>
+        <div className="catalog-grid">
+          {MARCAS.map(brand => <article key={brand.nombre} className="card catalog-card">
+            <img src={brand.img} alt="" loading="lazy" />
+            <div className="catalog-card-body">
+              <span className="catalog-label">{brand.pais}</span>
+              <h3>{brand.nombre}</h3>
+              <p>{brand.especialidad}</p>
+              <p>{brand.descripcion}</p>
+              <ul className="catalog-scope">{brand.productos.map(item => <li key={item}>{item}</li>)}</ul>
+            </div>
+          </article>)}
         </div>
-      </section>
-    </div>
+      </section>}
+      {selected && <ProductSheet product={selected} onClose={() => setSelected(null)} />}
+    </>
   );
 };
 

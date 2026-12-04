@@ -71,9 +71,9 @@ export const trainAI = async (req, res) => {
     }
 
     const docRes = await query(
-      `INSERT INTO documents (title, description, category, file_url, is_public, uploaded_by) 
-       VALUES ($1, $2, 'RAG_KNOWLEDGE', 'TEXT_INPUT', false, $3) RETURNING id`,
-      [String(sourceName).trim(), 'Conocimiento inyectado vía panel de entrenamiento IA', userId]
+      `INSERT INTO documents (title, description, category, file_url, is_public, uploaded_by, ai_public)
+       VALUES ($1, $2, 'RAG_KNOWLEDGE', 'TEXT_INPUT', false, $3, $4) RETURNING id`,
+      [String(sourceName).trim(), 'Conocimiento inyectado vía panel de entrenamiento IA', userId, req.body.ai_public === true]
     );
     const docId = docRes.rows[0].id;
 
@@ -197,7 +197,7 @@ export const trainFromFile = async (req, res) => {
     });
 
     // 4. Procesar en Segundo Plano
-    processBackgroundTraining(jobId, file, sourceName, userId, uploadResult.fileUrl).catch(err =>
+    processBackgroundTraining(jobId, file, sourceName, userId, uploadResult.fileUrl, req.body.ai_public === 'true').catch(err =>
       console.error('Error en background job:', err)
     );
   } catch (error) {
@@ -206,7 +206,7 @@ export const trainFromFile = async (req, res) => {
   }
 };
 
-const processBackgroundTraining = async (jobId, file, sourceName, userId, storedFileUrl) => {
+const processBackgroundTraining = async (jobId, file, sourceName, userId, storedFileUrl, aiPublic) => {
   try {
     await query(`UPDATE ai_training_jobs SET status = 'EXTRACTING', progress = 10 WHERE id = $1`, [jobId]);
 
@@ -284,9 +284,9 @@ const processBackgroundTraining = async (jobId, file, sourceName, userId, stored
     await query(`UPDATE ai_training_jobs SET status = 'EMBEDDING', progress = 40 WHERE id = $1`, [jobId]);
 
     const docRes = await query(
-      `INSERT INTO documents (title, description, category, file_url, file_size, file_type, is_public, uploaded_by) 
-       VALUES ($1, $2, 'RAG_KNOWLEDGE', $3, $4, $5, false, $6) RETURNING id`,
-      [sourceName, 'Conocimiento inyectado vía archivo en segundo plano', storedFileUrl, file.size || null, mimeType, userId]
+      `INSERT INTO documents (title, description, category, file_url, file_size, file_type, is_public, uploaded_by, ai_public)
+       VALUES ($1, $2, 'RAG_KNOWLEDGE', $3, $4, $5, false, $6, $7) RETURNING id`,
+      [sourceName, 'Conocimiento inyectado vía archivo en segundo plano', storedFileUrl, file.size || null, mimeType, userId, aiPublic]
     );
     const docId = docRes.rows[0].id;
 
