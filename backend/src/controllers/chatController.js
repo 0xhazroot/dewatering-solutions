@@ -741,10 +741,10 @@ export const chatWithBot = async (req, res) => {
 
     if (groqKey && !groqKey.includes('your_groq')) {
       const groqModelsToTry = isImage
-        ? ['meta-llama/llama-4-scout-17b-16e-instruct', 'meta-llama/llama-4-maverick-17b-128e-instruct']
+        ? ['qwen/qwen3.8-27b']
         : (process.env.GROQ_MODEL
-            ? [process.env.GROQ_MODEL, 'openai/gpt-oss-120b', 'llama-3.3-70b-versatile']
-            : ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile']);
+            ? [process.env.GROQ_MODEL, 'openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b']
+            : ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b']);
 
       for (const gModel of groqModelsToTry) {
         try {
